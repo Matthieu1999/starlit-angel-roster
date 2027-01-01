@@ -1,0 +1,11 @@
+# Local-only working data: extracted game files, save copies, probes. Never commit.
+/.local/
+
+# Game files and saves, wherever they end up
+*.asar
+save*.json
+steam-profile.json*
+
+node_modules/
+/dist/
+*.log

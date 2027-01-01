@@ -1,0 +1,130 @@
+# Project memory: Angel Roster (provisional name)
+
+Unofficial, free mod for the Steam game *Starlit Archive: Idle Collector* (app 4433840). It adds an "Angels" screen that lists every owned character with their solo Satellite Angel record, an estimate and a Fight button.
+
+## State
+
+- 2026-12-31: phase 0 (feasibility) done. The prototype ran in the real game 1.3.1 through the Modloader 1.1.3, on a separate save slot: fight started, result after 21.6 s, record saved by the game (0 to 5 angels), page and history clean, only that character's angel record changed, save seal still valid. 
+- 2026-12-31: phase 1 (data and estimate) done.
+- 2026-12-31: phase 2, version 1 of the screen done and checked in the test bench on game 1.3.1: "Angels" button after "Challenge", list, sorts, filters, search, raid counter, Fight, return to the list with a result pop-up, English and French. Tried by the owner in the real game the same day through the Modloader: fine, nothing in the logs.
+- 2026-12-31: phase 3 done and checked in the test bench (0.2.0): fight queue with a clean Stop, and essence cost per character. The owner ran it in the real game: the queue works. They asked to watch the fights on the main screen and to get a result after Withdraw; done in 0.2.1, checked in the bench.
+- 2026-12-31: phase 4 (robustness) done and checked in the test bench (0.3.0). The owner ran it in the real game on 2027-01-01: queue, F10 and Withdraw as expected, nothing in the logs.
+- 2027-01-01: phase 5 prepared: version 1.0.0 (same code as 0.3.0), README, MIT licence, ZIP, release check, update checklist. **The git repository is local only; nothing goes to GitHub before the owner says so.** The owner installed the ZIP by dropping it on the Modloader: it offers to replace the older version, and that works.
+- Checked against game **1.3.0** (Steam build 27776862), then **1.3.1** (build 27809842, installed 2026-12-31). On 1.3.1 the satellite, save-profile, save-seal and FEVER files are byte-identical; `runtime.js`, `main.js`, `preload.js`, `index.html` and `equipment-combat.js` changed. The fight, estimate and FEVER checks were run again on 1.3.1 with the same results.
+- **Not checked:** the real F10 key (the bench sends the page the same message as the game's main process); the Toolkit's own launcher and its older Modloader edition 1.3.3, which replaces whole files made for game 1.3.0; a pending ending.
+
+## Structure
+
+| Path | Purpose |
+|---|---|
+| `mod/` | The mod itself, the folder to install and to zip. |
+| `mod/game.mjs` | The only file that knows the game's module paths, function names, private constants and save layout. `connect` loads the game functions or throws with the missing name; `buildState` rebuilds the solo-fight state from a save, in memory. Also every selector (`findPage` throws with the one that is gone), art path, the fight start, the wait for its end and the copy of the game's result window. |
+| `mod/roster.mjs` | Pure logic: rows of the list, estimate for one or all characters (in slices), raid goal, filters, sorts, essence cost and the order of the queue (`runQueue`). Gets the game functions as an argument. |
+| `mod/main.mjs` | Entry script. Waits for the game, adds the button, reads the save, runs the estimates, starts a fight or the queue and brings the list back. Any unexpected error goes to `turnOff`. |
+| `mod/screen.mjs`, `mod/style.css` | The list, the queue bar, the essence panel and the result pop-up: two `<dialog>` on `body`, built with the game's own classes and art. No game logic. A row is redrawn only when `lookOf` changes. |
+| `mod/text.mjs` | The mod's words, English and French. Other languages get English. |
+| `test/` | `node --test test/roster.test.mjs`: invented data, a small stand-in for the game, plus a source check that the mod never saves or uses the network. |
+| `tools/check-save.mjs` | Runs the mod's modules in the test bench on a copy of a save, prints totals and compares every estimate with the game's live state. Run it after each game update. |
+| `tools/check-screen.mjs` | Plays the screen in the test bench with real fights: fight and return, fight refused, another screen open, a fight not started by the mod, queue (repeat, wait, give up, Stop), essence panel, missing game element (at the start and later), small F10 window, FEVER, Demon Gate battle and its call, a recruit during a fight, a new game, keyboard, French at 1280 x 720 and 1024 x 576. Optional arguments: a part of a scenario name, and a folder with another mod's files laid out like the archive. Everything at once is heavy: run three or four scenarios in parallel by name. |
+| `tools/asar.mjs` | Read-only reader for the player's `app.asar` (list, extract to `.local/`). |
+| `tools/harness.mjs` | Test bench: serves the installed game's renderer from `app.asar` to a separate headless browser with a fake `gameApi`. The save is an in-memory copy, nothing is written back, outside network is blocked. Option `mod` injects a mod folder, `overlay` serves another mod's files in place of the game's. |
+| `tools/release.mjs` | `node tools/release.mjs <app.asar>`: looks at every file outside the git-ignored folders and refuses to build if one is a game file, has a line of game code, or contains a Steam id, a user name, a personal folder, an e-mail address or a save. Then writes `dist/angel-roster-<version>.zip`: one `angel-roster/` folder with `mod/` and the licence. |
+| `README.md`, `LICENSE`, `docs/` | For players and for publication. `docs/images/` holds the only pictures: three screenshots of the mod's own screen, taken in the test bench. |
+| `.local/` | Git-ignored: extracted game files, save copy, test scripts. Never commit. |
+
+No dependency, no build step. After a game update, follow `docs/game-update-checklist.md`.
+
+Install for a test: copy `mod/` to `Documents\Starlit Archive Modloader\Mods\angel-roster`, restart the Modloader, switch the mod on.
+
+## Sharing conditions
+
+Pinned Steam thread "Mods and fan-made tools", as summed up by the project owner on 2026-12-31 (the page is age-gated, the exact text was not read here): mods are allowed as long as they have no adult content. The developer does not support or maintain them, so keeping this mod working after game updates is up to us. The Toolkit's README also reports: labelled unofficial, free, no game files.
+
+## Hard rules
+
+- Never call `gameApi.saveGame`, never write a file, never use the network, never replace a game file.
+- No game file, save or Steam id in the repository or in releases.
+- Do not copy code from the Starlit QoL Toolkit (no open source licence).
+- If an expected element is missing: short message, mod off, game untouched.
+
+## How the game works (1.3.0, read in the code; "run" = also seen in the test bench)
+
+**Start a fight (run).** Push `#/unit/<id>` with `history.pushState({...history.state, __unitProfileRoute: true, unitId}, ...)`, dispatch `popstate`, click `.unit-detail-gear-socket.is-angel`, then `.ss-start` in `#satellite-dialog`. All of it is synchronous, so it fits in one click. The game closes the character page and the dialog itself.
+- With the `__unitProfileRoute` key, closing steps back in history like a normal opening: no entries pile up, Back and Escape work.
+- Started = `#satellite-dialog` is closed afterwards. Refused = it stays open and `.ss-message` holds the reason. The mod must then close the dialog and the page.
+- An unknown id does not open the page but leaves the hash: call `history.back()`.
+- A character with 10/10 opens on the Raid tab (`dialog.dataset.mode === 'raid'`). Never click `.ss-start` unless the mode is `solo`.
+- Refused while the Challenge screen is open (run), an ending is pending, offline catch-up runs or the starter is not chosen.
+
+**During and after.** 1.6 s intro + 20 s fight, about 21.6 s in total (run). The result shows in `#satellite-result` (`hidden` attribute). `.challenge-primary` retries; `.challenge-secondary` are, in order, character page and back to normal battles. The game returns by itself after 10 s (run). The game saves right after the fight (run).
+
+**What a solo fight interrupts.**
+- Normal battle: restarted, its progress is lost.
+- FEVER: no FEVER battle is used up; the count stays the same (run), only the battle in progress restarts.
+- Demon Gate battle: ends early; damage dealt so far is committed (code only). The mod never starts a fight during one (run).
+- Demon Gate announced but not started: only delayed, the Gate comes after the fight (run).
+- A running skill is skipped (code only).
+- Another solo fight: dropped without being counted as an attempt (run). The mod must block Fight while one is running.
+
+**Reading data.**
+- `gameApi.loadGame()` returns the parsed save. It only reads, with two exceptions in `save-profiles.cjs`: if the save file on disk is damaged the game's own recovery runs, and it clears the "start over pending" flag. So call it only when the screen opens and after a fight.
+- `gameApi.listAssets()` returns every unit with base stats, trait and elements. No need to parse `units.csv`.
+- Game modules imported from the page are the same instances, already configured (run): `systems/satellite.js`, `systems/satellite-all.js`.
+- Raid membership excludes `rare5_101` to `rare5_110` **and** `rare5_111` to `rare5_116` (`isSpecialUnit`). Use `isRaidMember`, not an id range.
+
+**Estimate (run).** `soloReach(state, unit, baseStats)` on a state rebuilt with the game's `normalize…` functions, plus `applyAsterismReach` for each unit. Repeat while a new angel gets equipped, on a copy. Values for a save copy of 2026-12-31 15:34: 278 owned, 228 never tried, 6 raid members, 252 can progress, 0 new 10/10, 553 fights, 0.5 s for everyone, 10 ms at most per character.
+- Checked on 1.3.1 (2026-12-31): all 278 owned characters give exactly the same damage as the game's live state. Owner's control values found again on the same save without the records set after 15:22: 233 never tried, 256 can progress, 558 fights.
+- Against real fights: of the 15 characters whose single fight was on 2026-12-31, 13 were predicted exactly and 2 were off by one angel (one high, one low). It is a median of 9 simulated fights, so always show it as an estimate.
+- Cost with 278 characters: about 1 s in slices of 8 ms at most, plus about 50 ms to read the save and rebuild the state and 30 to 45 ms for the names.
+- Names come from the game's `loadUnitNameCatalog`, so custom and Latin names set in the game are respected.
+
+## Starlit Archive Modloader 1.1.3 (its guide and loader script, read 2026-12-31)
+
+- Loads mods at the page's `dom-ready`: styles first, then scripts in order. A `.mjs` file is loaded with `import()`, so ES modules work. Any other script runs inside a function, in the page, so `document.currentScript` is empty.
+- Gives `window.StarlitMods`: `asset(modId, file)` for a mod file's address, `game(path)` for one of the game's modules, relative to `src/renderer/`.
+- The page keeps its `file:` address, so the mod runs with the game's own rights.
+- Console errors of the page are copied to `Documents\Starlit Archive Modloader\Logs\game-<date>.log`, cut at 600 characters, and to the game's own `logs/runtime.log`. Use them to diagnose, and keep the mod quiet there.
+- Mods live in `Documents\Starlit Archive Modloader\Mods\<id>`. Save slots: the one "In use" is the game's normal save; "Copy to new slot" makes a separate copy. Inactive slots are kept in `Save Slots\<id>\`. New mod folders show up after the Modloader is restarted.
+- To share a mod, zip its folder.
+
+## How the screen works
+
+1. "Angels" button: `gameApi.loadGame()` + `listAssets()` -> `buildState` -> `listRoster` -> list shown, then `forecastAll` fills the estimates and sorts again if the list was not scrolled.
+2. Fight: the list closes, `startFight` clicks the game's buttons. If the game refuses, the list comes back with the game's reason.
+3. `fightEnd` watches `#satellite-result` and `#challenge-button`. 1.5 s after the result, `copyResult` clones the game's result window (texts already translated), the save is read again, the mod clicks "Return to normal battles", and the list comes back with the clone in a pop-up. Order and scroll position do not change after a fight; the fought row is outlined.
+4. The list stays closed when another screen is in front (`isScreenInFront`), when the player left the result, or when the attempt count did not go up (the result belongs to another fight).
+5. Fight is blocked while `#challenge-button` is disabled: the game does that for every special battle (solo, raid, seal, Demon Gate), and starting a fight would throw that battle away.
+
+6. Queue: `runQueue` fights the ticked characters in the order they were ticked, about 23.2 s each. Starting it closes the list, so the player watches the fights on the main screen; the "Angels" button shows the turn ("Angels 2 / 24"). The list can be opened meanwhile (that is where Stop is): `screen.aside` then closes it, starts the next fight and opens it again in the same frame. The next fight starts straight from the game's result window, after 1.5 s; "Return to normal battles" is clicked once at the end. Stop is only read between two fights. The queue waits while another screen of the game is in front, and ends when the player gives up a fight (Withdraw) or the game refuses one. The result uses the game's own tiles (`ui/satellite-all.js`) with the mod's title and lists every finished fight, with or without a new record. It waits for any other screen to close. Nothing is shown when no fight was finished.
+7. A character fights again in the queue only if a new angel got equipped **and** the estimate still sees a progress.
+8. Essence cost (flask button): `essenceCost` looks for the smallest pack that takes the character to the next angel it should not beat yet, and to angel 10, fighting again when a new angel gets equipped. Computed only when asked, about 0.2 to 0.8 s in short slices. Nothing is ever spent.
+
+9. Demon Gate: with a screen in front, the game announces the Gate for 10 seconds, then closes the screens. With none it starts at once. So the mod opens its list **before** it clicks "Return to normal battles"; the other way round the Gate started out of sight behind the list.
+10. Small window (F10): the game closes the list and the pop-up like its own screens. The queue goes on; nothing opens in that window, and the queue's result waits for the normal one. After a single fight the player finds the game's own result there.
+11. New characters: the game only adds one on a click that the open list prevents, so there is nothing to watch. One recruited during a fight gets a row when the list comes back.
+12. Another mod or the player can start a fight over the queue's: the queue then ends and leaves that fight and its result alone. With the Toolkit 1.4.1, the last queue started wins and the other one stops, without an error (run).
+13. The smallest game window is 1024 x 576. Under 1200 px the body of the list uses `zoom: .85`, the way the game's own Satellite screen shrinks.
+
+Measured in the bench with 278 characters: list after 0.13 s, estimates after 1.5 s, slowest scrolling frame about 30 ms. Rows use `content-visibility: auto`, so the browser only draws the visible ones.
+
+## Decisions
+
+- 2027-01-01: the name stays "Angel Roster". The author is credited as Matthieu1999 (GitHub) and Darkkidness, two names of the same person. Commits are signed Matthieu1999, with the hidden (noreply) address GitHub provides, never a personal one. This file is public with the code.
+- 2027-01-01: the phase 0 prototype was deleted by the owner before the first commit, it had no use any more.
+- 2027-01-01: the first public version is 1.0.0. The README shows screenshots although they show game art. Reason: the brief asks for them; they are pictures of the mod's screen, not game files, and the README says who owns the art.
+- 2026-12-31: the mock-up is approved by the owner, who asked for a pop-up after a fight that reuses the game's end-of-fight window. Done by cloning that window, so nothing is imitated or translated again.
+- 2026-12-31: after a fight the list is not sorted again. Reason: the owner wants the scroll position kept.
+- 2026-12-31: the owner reported no result after Withdraw during the second fight. Not reproduced in the bench, even with a copy of the same save. The two ways a result could be missed are closed: no new record (it was one short line), and another screen in front (it waited for the next opening of the list).
+- 2026-12-31: the owner wants both the queue and the essence cost, although the game's "Challenge with everyone" replaces the queue from 30 raid members on (`satellite-all.js`, `SOLO_ALL_MEMBERS`).
+- 2026-12-31: the cost uses the mix the game gives every day (`dailyElixirs`, 26% for speed at this stage), not a fixed number, and stops critical chance at 100%. Owner's control values: Beneris about 145, found 145; Ecoria about 137, found 135.
+- 2026-12-31: the cost is shown for the next angel too, not only for angel 10. "You have" counts the essences in stock, not those still waiting on the Challenge screen.
+- 2026-12-31: an angel slot missing from a character page turns the mod off. Reason: the game draws it for every owned character, so its absence means the game changed.
+- 2026-12-31: the queue goes on in the small F10 window. Reason: it is made to watch battles while doing something else.
+- 2026-12-31: the mod turns off if the solo challenge no longer has 10 angels, because texts, path and art rely on it.
+
+- 2026-12-31: test in `tools/harness.mjs` before asking for a manual test in the real game. Reason: real game code, no risk for the save, repeatable after each game update.
+- 2026-12-31: use the interface path (`popstate` + the game's buttons) to start fights. Reason: `startSoloBattle` is private and the path works without touching game code.
+
+## Open questions
+
+- None.
