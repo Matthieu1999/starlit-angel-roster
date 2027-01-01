@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { openAsar } from './asar.mjs';
 
 const LOCAL = new Set(['.git', '.local', 'dist', 'node_modules']); // Same folders as in .gitignore.
-const TEXT = new Set(['.mjs', '.js', '.css', '.json', '.md', '']);
+const TEXT = new Set(['.mjs', '.js', '.css', '.json', '.md', '.yml', '']);
 const SCREENSHOTS = /^docs\/images\/[a-z-]+\.jpg$/;
 const MIN_COPY = 60; // Shorter lines of code can be the same by chance.
 const PERSONAL = {

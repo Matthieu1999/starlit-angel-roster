@@ -50,7 +50,7 @@ The mod leaves nothing behind. Records set with it are normal records, saved by 
 
 ## Problems
 
-Say which versions of the game, the Modloader and the mod you have, and what you clicked. The newest file `game-<date>.log` in `Documents\Starlit Archive Modloader\Logs` helps, but it can contain your Windows user name or Steam ID: remove them before you share it.
+[Open an issue](https://github.com/Matthieu1999/starlit-angel-roster/issues), for a problem or an idea. Pull requests are turned off. Say which versions of the game, the Modloader and the mod you have, and what you clicked. The newest file `game-<date>.log` in `Documents\Starlit Archive Modloader\Logs` helps, but it can contain your Windows user name or Steam ID: remove them before you share it.
 
 Please do not report problems with this mod to the game's developer.
 

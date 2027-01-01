@@ -9,7 +9,7 @@ Unofficial, free mod for the Steam game *Starlit Archive: Idle Collector* (app 4
 - 2026-12-31: phase 2, version 1 of the screen done and checked in the test bench on game 1.3.1: "Angels" button after "Challenge", list, sorts, filters, search, raid counter, Fight, return to the list with a result pop-up, English and French. Tried by the owner in the real game the same day through the Modloader: fine, nothing in the logs.
 - 2026-12-31: phase 3 done and checked in the test bench (0.2.0): fight queue with a clean Stop, and essence cost per character. The owner ran it in the real game: the queue works. They asked to watch the fights on the main screen and to get a result after Withdraw; done in 0.2.1, checked in the bench.
 - 2026-12-31: phase 4 (robustness) done and checked in the test bench (0.3.0). The owner ran it in the real game on 2027-01-01: queue, F10 and Withdraw as expected, nothing in the logs.
-- 2027-01-01: phase 5 done: version 1.0.0 (same code as 0.3.0), README, MIT licence, ZIP, release check, update checklist. The owner put it on GitHub the same day (`Matthieu1999/starlit-angel-roster`, release `v1.0.0`), private first. Only the owner pushes to `main` and publishes. The owner installed the ZIP by dropping it on the Modloader: it offers to replace the older version, and that works.
+- 2027-01-01: phase 5 done: version 1.0.0 (same code as 0.3.0), README, MIT licence, ZIP, release check, update checklist. The owner put it on GitHub the same day (`Matthieu1999/starlit-angel-roster`, release `v1.0.0`), now public. Only the owner pushes to `main` and publishes. The owner installed the ZIP by dropping it on the Modloader: it offers to replace the older version, and that works.
 - Checked against game **1.3.0** (Steam build 27776862), then **1.3.1** (build 27809842, installed 2026-12-31). On 1.3.1 the satellite, save-profile, save-seal and FEVER files are byte-identical; `runtime.js`, `main.js`, `preload.js`, `index.html` and `equipment-combat.js` changed. The fight, estimate and FEVER checks were run again on 1.3.1 with the same results.
 - **Not checked:** the real F10 key (the bench sends the page the same message as the game's main process); the Toolkit's own launcher and its older Modloader edition 1.3.3, which replaces whole files made for game 1.3.0; a pending ending.
 
@@ -30,6 +30,7 @@ Unofficial, free mod for the Steam game *Starlit Archive: Idle Collector* (app 4
 | `tools/harness.mjs` | Test bench: serves the installed game's renderer from `app.asar` to a separate headless browser with a fake `gameApi`. The save is an in-memory copy, nothing is written back, outside network is blocked. Option `mod` injects a mod folder, `overlay` serves another mod's files in place of the game's. |
 | `tools/release.mjs` | `node tools/release.mjs <app.asar>`: looks at every file outside the git-ignored folders and refuses to build if one is a game file, has a line of game code, or contains a Steam id, a user name, a personal folder, an e-mail address or a save. Then writes `dist/angel-roster-<version>.zip`: one `angel-roster/` folder with `mod/` and the licence. |
 | `README.md`, `LICENSE`, `docs/` | For players and for publication. `docs/images/` holds the only pictures: three screenshots of the mod's own screen, taken in the test bench. |
+| `.github/FUNDING.yml` | The account behind the Sponsor button on GitHub. |
 | `.local/` | Git-ignored: extracted game files, save copy, test scripts. Never commit. |
 
 No dependency, no build step. After a game update, follow `docs/game-update-checklist.md`.
@@ -109,6 +110,8 @@ Measured in the bench with 278 characters: list after 0.13 s, estimates after 1.
 
 ## Decisions
 
+- 2027-01-01: pull requests are turned off in the repository settings, people use issues. A change is committed locally and the owner pushes it.
+- 2027-01-01: GitHub's Sponsor button is on (`.github/FUNDING.yml`). The mod itself stays free, with nothing reserved for sponsors, as the sharing conditions ask.
 - 2027-01-01: the name stays "Angel Roster". The author is credited as Matthieu1999 (GitHub) and Darkkidness, two names of the same person. Commits are signed Matthieu1999, with the hidden (noreply) address GitHub provides, never a personal one. This file is public with the code.
 - 2027-01-01: the phase 0 prototype was deleted by the owner before the first commit, it had no use any more.
 - 2027-01-01: the first public version is 1.0.0. The README shows screenshots although they show game art. Reason: the brief asks for them; they are pictures of the mod's screen, not game files, and the README says who owns the art.
