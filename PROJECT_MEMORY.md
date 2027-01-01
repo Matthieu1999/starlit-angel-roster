@@ -40,7 +40,9 @@ Install for a test: copy `mod/` to `Documents\Starlit Archive Modloader\Mods\ang
 
 ## Sharing conditions
 
-Pinned Steam thread "Mods and fan-made tools", as summed up by the project owner on 2026-12-31 (the page is age-gated, the exact text was not read here): mods are allowed as long as they have no adult content. The developer does not support or maintain them, so keeping this mod working after game updates is up to us. The Toolkit's README also reports: labelled unofficial, free, no game files.
+Pinned Steam thread "Mods and fan-made tools", posted by Prismaiden on 2026-12-27, read on a screenshot from the owner on 2027-01-01. Mods are welcome if they are clearly labelled unofficial, are free, have no adult content, and do not include any of the game's own files, "including character art and music". The developer does not check or support them, asks players to back up their save first and to try again without mods when something goes wrong, may add similar features to the game, and may change these terms in that post: read it again before each release.
+
+Checked on 2027-01-01: the ZIP of 1.1.0 holds only the mod's own code, its description and the licence. The three README screenshots show character art as it appears on the mod's screen. They are in the repository, not in the ZIP.
 
 ## Hard rules
 
