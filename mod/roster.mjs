@@ -1,5 +1,5 @@
 // The mod's own logic. No page and no game address here: `game` holds the functions returned by connect().
-import { baseStats, essencePack, withEssences } from './game.mjs';
+import { baseStats, essencePack, ESSENCES, withEssences } from './game.mjs';
 
 const owned = (state) => Object.values(state.units).filter((unit) => unit.constellation > 0);
 
@@ -18,7 +18,7 @@ export function listRoster(game, state, nameOf) {
 
 // How far this character should go, fighting again only while a new angel gets equipped. `state` is not changed.
 // `wins` counts the fights that set a record; `fights` may include a last one that does not.
-// `share` is the last estimated damage over what the last angel needs, from 0 to 1.
+// `damage` is the last estimated damage, `share` the same over what the last angel needs, from 0 to 1.
 export function forecast(game, state, unit) {
   const { base, angels } = game.satelliteDefinition();
   const record = state.satellite.byUnit[unit.id];
@@ -34,7 +34,7 @@ export function forecast(game, state, unit) {
     fights += 1;
     if (result.record) wins += 1;
   } while (result.record && result.equippedNow && !result.complete);
-  return { best: result.best, fights, wins, share: Math.min(1, result.totalDamage / angels[base - 1].total) };
+  return { best: result.best, fights, wins, damage: result.totalDamage, share: Math.min(1, result.totalDamage / angels[base - 1].total) };
 }
 
 const breathe = () => new Promise((done) => setTimeout(done, 0));
@@ -60,6 +60,19 @@ export async function essenceCost(game, state, unit, target, { signal, pause = b
     await pause();
   }
   return pack(high);
+}
+
+// What the stock allows toward `target`: the whole pack, or what there is of it. Null when there is nothing to add.
+// `from` and `to` are the estimated damage over what that angel needs, before and after.
+export function essenceOffer(game, state, unit, { target, pack }, stock) {
+  if (!pack) return null;
+  const uses = Object.fromEntries(Object.keys(ESSENCES).map((id) => [id, Math.min(pack[id], stock[id])]));
+  if (!Object.values(uses).some((count) => count > 0)) return null;
+  const goal = game.satelliteDefinition().angels[target - 1].total;
+  const now = forecast(game, state, unit);
+  const after = forecast(game, state, withEssences(unit, uses));
+  const shareOf = ({ damage }) => Math.min(1, damage / goal);
+  return { uses, isWhole: Object.keys(uses).every((id) => uses[id] === pack[id]), reaches: after.best >= target, from: shareOf(now), to: shareOf(after) };
 }
 
 // Estimates everyone in short slices so the game keeps drawing. Returns false when stopped through `signal`.

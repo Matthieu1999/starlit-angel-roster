@@ -27,7 +27,7 @@ export function showNotice(message, close) {
   dialog.showModal();
 }
 
-export function createScreen({ game, addressOf, text, assets, nameOf, onFight, onClose, onCost, onStart, onStop }) {
+export function createScreen({ game, addressOf, text, assets, nameOf, onFight, onClose, onCost, onUse, onStart, onStop }) {
   const cards = new Map(assets.map((asset) => [asset.id, asset]));
   const { angels } = game.satelliteDefinition();
   const faces = game.createFaceThumbs({ cardOf: (id) => ({ url: cards.get(id)?.fileUrl, rare: cards.get(id)?.rare }) });
@@ -41,6 +41,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
   let queue = null;
   const costs = new Map();
   let costShown = '';
+  let asking = null; // Essences to confirm: { id, target, uses }.
 
   function toggle(set, value, node) {
     if (!set.delete(value)) set.add(value);
@@ -110,10 +111,13 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
   game.stepBackOnEscape(popup, { step: () => popup.close(), close() {} });
 
   function back() {
-    if (!summary.hide()) close();
+    if (dialog.inert) return;
+    if (asking) ask(null);
+    else if (!summary.hide()) close();
   }
   function close() {
     summary.hide();
+    if (asking) ask(null);
     popup.close();
     dialog.close();
     onClose();
@@ -134,18 +138,49 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     return node;
   }
 
-  function drawPack(label, pack, stock) {
+  const drawEssence = (id, count, isShort) => h('span', { className: isShort ? 'is-short' : '', title: text.essences[id] }, picture(essenceUrl(addressOf, id), text.essences[id]), h('b', { textContent: count.toLocaleString() }));
+  function drawPack(label, pack, stock, offer = []) {
     return h('div', { className: 'ar-pack' }, h('span', { textContent: label }), ...(pack
-      ? Object.keys(ESSENCES).map((id) => h('span', { className: stock && stock[id] < pack[id] ? 'is-short' : '', title: text.essences[id] }, picture(essenceUrl(addressOf, id), text.essences[id]), h('b', { textContent: pack[id].toLocaleString() })))
-      : [h('em', { textContent: text.costNever })]));
+      ? Object.keys(ESSENCES).map((id) => drawEssence(id, pack[id], stock?.[id] < pack[id]))
+      : [h('em', { textContent: text.costNever })]), ...offer);
+  }
+  const effectOf = (target, { reaches, from, to }) => (reaches ? text.shouldBeat(target) : text.damageFor(target, Math.floor(from * 100), Math.floor(to * 100)));
+  function drawOffer(row, target, offer) {
+    const add = part(`add-${target}`, button(offer.isWhole ? 'ss-start' : 'ss-button', offer.isWhole ? text.add : text.addStock, () => ask({ id: row.id, target, uses: offer.uses })));
+    add.disabled = Boolean(queue);
+    return [h('small', { textContent: effectOf(target, offer) }), add];
+  }
+  // Essences are gone for good once used: nothing is used without this question, which names the exact amounts.
+  function drawQuestion(row, { target, offer }) {
+    const { uses } = asking;
+    return h('div', { className: 'ar-ask', role: 'group', ariaLabel: text.useAsk(row.name) },
+      h('div', {}, h('strong', { textContent: text.useAsk(row.name) }), h('p', {}, ...Object.keys(uses).filter((id) => uses[id]).map((id) => drawEssence(id, uses[id]))), h('small', { textContent: `${text.useForGood} ${effectOf(target, offer)}` })),
+      part('use-no', button('ss-button', text.useNo, () => ask(null), 'close')),
+      part('use-yes', button('ss-start', text.useYes, () => {
+        if (!asking) return;
+        ask(null);
+        onUse(row.id, uses);
+      }, 'none')));
   }
   function drawCost(row) {
     const cost = costs.get(row.id);
     if (!cost) return h('div', { className: 'ar-cost', textContent: text.computing });
-    return h('div', { className: 'ar-cost' }, ...cost.lines.map(({ target, pack }) => drawPack(text.costTo(target), pack, cost.stock)), drawPack(text.costStock, cost.stock));
+    const panel = h('div', { className: 'ar-cost' }, ...cost.lines.map(({ target, pack, offer }) => drawPack(text.costTo(target), pack, cost.stock, offer && drawOffer(row, target, offer))), drawPack(text.costStock, cost.stock));
+    if (asking?.id === row.id) panel.append(drawQuestion(row, cost.lines.find(({ target }) => target === asking.target)));
+    return panel;
+  }
+  // Opens or closes the question. Cancel gets the focus, so that Enter does not use anything by mistake.
+  function ask(next) {
+    const { id, target } = next || asking;
+    asking = next;
+    refresh(id);
+    const focused = nodes.get(id)?.querySelector(`[data-part=${next ? 'use-no' : `add-${target}`}]`);
+    focused?.focus({ preventScroll: true });
+    if (next) nodes.get(id).scrollIntoView({ block: 'nearest' });
   }
   async function toggleCost(id) {
     const before = costShown;
+    asking = null;
     costShown = before === id ? '' : id;
     for (const changed of [before, costShown]) if (changed) refresh(changed);
     if (!costShown) return;
@@ -163,7 +198,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
   function lookOf(row) {
     const { estimate, ...rest } = row;
     const cost = row.id === costShown;
-    return JSON.stringify([rest, estimate && [estimate.best, estimate.wins, Math.floor(estimate.share * 100)], fought.get(row.id), ticked.has(row.id), queue && [queue.id === row.id], cost, cost && costs.get(row.id)]);
+    return JSON.stringify([rest, estimate && [estimate.best, estimate.wins, Math.floor(estimate.share * 100)], fought.get(row.id), ticked.has(row.id), queue && [queue.id === row.id], cost, cost && costs.get(row.id), asking?.id === row.id && asking]);
   }
 
   function drawRow(row) {
@@ -299,6 +334,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
       const { scrollTop } = list;
       fought = lastFights;
       costs.clear();
+      asking = null; // The amounts may have changed.
       const recruited = next.some(({ id }) => !rows.has(id));
       rows = new Map(next.map((row) => [row.id, row]));
       for (const id of ticked) if (!rows.has(id) || isFinished(rows.get(id))) ticked.delete(id);
@@ -315,6 +351,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     // `next` is { id, turn, total, left, stopping } or null when no queue runs.
     setQueue(next) {
       queue = next;
+      asking = null;
       if (queue) {
         summary.hide();
         popup.close();
@@ -322,6 +359,9 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
       drawTicks();
     },
     untick(id) { ticked.delete(id); },
+    // No click and no key gets through while the game's pages are used behind the list.
+    hold(on) { dialog.inert = on; },
+    focus(id) { nodes.get(id)?.querySelector('[data-part=cost]')?.focus({ preventScroll: true }); },
     setEstimate(id, estimate, done) {
       rows.get(id).estimate = estimate;
       refresh(id);

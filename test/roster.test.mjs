@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { baseStats, buildState, connect } from '../mod/game.mjs';
-import { arrange, essenceCost, FILTERS, forecast, forecastAll, listRoster, raidGoal, runQueue, SORTS } from '../mod/roster.mjs';
+import { arrange, essenceCost, essenceOffer, FILTERS, forecast, forecastAll, listRoster, raidGoal, runQueue, SORTS } from '../mod/roster.mjs';
 import { duration, TEXTS } from '../mod/text.mjs';
 import { inspect } from '../tools/release.mjs';
 
@@ -59,13 +59,13 @@ test('no save yet gives an empty roster', () => {
 test('fights again while a new angel gets equipped, then stops', () => {
   const state = make([asset('a', 60)], { a: { constellation: 1 } });
   // 60 beats angel 1; with it 120 beats angel 2; with that 180 beats nothing new.
-  assert.deepEqual(forecast(game, state, state.units.a), { best: 2, fights: 3, wins: 2, share: 0.018 });
+  assert.deepEqual(forecast(game, state, state.units.a), { best: 2, fights: 3, wins: 2, damage: 180, share: 0.018 });
 });
 
 test('does not fight again when the player wears another angel on purpose', () => {
   const state = make([asset('a', 600)], { a: { constellation: 1 } }, { a: { best: 2, equipped: 1, attempts: 2 } });
   // 1200 beats angel 3, but the game leaves angel 1 on, so a second fight would change nothing.
-  assert.deepEqual(forecast(game, state, state.units.a), { best: 3, fights: 1, wins: 1, share: 0.12 });
+  assert.deepEqual(forecast(game, state, state.units.a), { best: 3, fights: 1, wins: 1, damage: 1200, share: 0.12 });
 });
 
 test('a finished character needs no fight, and an estimate never lowers a record', () => {
@@ -108,6 +108,21 @@ test('finds the smallest essence pack, fewer for speed and none past full critic
   assert.deepEqual(await essenceCost(game, state, state.units.a, 3), { attack_up: 2, crit_rate_up: 1, crit_mult_up: 2, speed_up: 1 });
   assert.equal(state.units.a.permanentItemUses.attack_up, 1);
   assert.equal(await essenceCost(game, state, state.units.a, 5), null);
+});
+
+test('offers what the stock allows, never more', () => {
+  // 1,000 damage are needed for angel 3. Each attack essence adds 100, and the angel won on the way adds 100%.
+  const state = make([asset('a', 20)], { a: { constellation: 1 } });
+  const before = structuredClone(state);
+  const offer = (pack, stock) => essenceOffer(game, state, state.units.a, { target: 3, pack }, { attack_up: 0, crit_rate_up: 0, crit_mult_up: 0, speed_up: 0, ...stock });
+  const pack = { attack_up: 10, crit_rate_up: 3, crit_mult_up: 10, speed_up: 2 };
+  assert.deepEqual(offer(pack, { attack_up: 50, crit_rate_up: 3, crit_mult_up: 10, speed_up: 9 }), { uses: pack, isWhole: true, reaches: true, from: 0.04, to: 1 });
+  const part = offer(pack, { attack_up: 1, speed_up: 9 });
+  assert.deepEqual([part.uses, part.isWhole, part.reaches], [{ attack_up: 1, crit_rate_up: 0, crit_mult_up: 0, speed_up: 2 }, false, false]);
+  assert.ok(part.to > part.from && part.to < 1);
+  assert.equal(offer(pack, {}), null);
+  assert.equal(offer(null, { attack_up: 50 }), null);
+  assert.deepEqual(state, before);
 });
 
 test('raid goal counts real members only and ends when nobody is missing', () => {

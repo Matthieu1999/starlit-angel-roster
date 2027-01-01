@@ -85,6 +85,7 @@ function modWithout(name, selector) {
   writeFileSync(join(mod, 'game.mjs'), source.replace(selector, `${selector}-gone`));
   return mod;
 }
+const ESSENCES = ['attack_up', 'crit_rate_up', 'crit_mult_up', 'speed_up'];
 const tickRisers = (count) => { for (const box of [...document.querySelectorAll('.ar-row:has(.ss-start) .ar-tick input')].slice(0, count)) box.click(); };
 
 const checks = [
@@ -308,10 +309,149 @@ const checks = [
     noErrors(game);
   }),
 
+  scenario('essence-part', {}, async ({ game, click, escape, view, shot, openList, estimated }) => {
+    // Not enough for the next angel: the stock can be added, after a question, to this character only.
+    const person = async (name) => {
+      await game.evaluate((wanted) => [...document.querySelectorAll('.ar-row')].find((node) => node.querySelector('strong').textContent === wanted).querySelector('.ar-flask').click(), name);
+      await game.until((wanted) => document.querySelector('[data-part^=add-]')?.closest('.ar-row').querySelector('strong').textContent === wanted, 5000, name);
+    };
+    const question = () => game.evaluate(() => document.querySelector('.ar-ask')?.innerText.replace(/\s+/g, ' ') || '');
+    const essences = () => structuredClone({ stock: Object.fromEntries(ESSENCES.map((id) => [id, game.state.save.itemInventory[id]])), used: Object.fromEntries(Object.entries(game.state.save.units).map(([id, unit]) => [id, ESSENCES.map((kind) => unit.permanentItemUses?.[kind] || 0).join()])) });
+    await openList();
+    await estimated();
+    const before = essences();
+    await person('Beneris');
+    await shot('offer');
+    assert.equal(await game.evaluate(() => document.querySelector('[data-part^=add-]').textContent), 'Add what you have');
+    // Cancel, Escape and closing the panel all leave everything as it was.
+    await click('[data-part^=add-]');
+    assert.match(await question(), /Use these essences on Beneris\? .*permanent/);
+    assert.equal(await game.evaluate(() => document.activeElement.dataset.part), 'use-no');
+    await shot('question');
+    await click('[data-part=use-no]');
+    assert.equal(await question(), '');
+    await click('[data-part^=add-]');
+    await escape();
+    assert.deepEqual([await question(), (await view()).list], ['', true]);
+    await click('[data-part^=add-]');
+    await person('Ecoria');
+    assert.equal(await question(), '');
+    assert.deepEqual(essences(), before);
+
+    // Confirmed, with a second click right behind: used once, all of the stock the next angel asks for, by the game.
+    const id = 'rare5-rare5_7';
+    await person('Beneris');
+    await click('[data-part^=add-]');
+    await game.evaluate(() => { const yes = document.querySelector('[data-part=use-yes]'); yes.click(); yes.click(); document.querySelector('.ar-queue .ss-button:not([hidden])').click(); });
+    await game.until(() => /^Essences added/.test(document.querySelector('.ar-tools .ss-message').textContent), 15000);
+    await sleep(500);
+    await shot('after');
+    const after = essences();
+    for (const kind of ESSENCES) assert.ok(after.stock[kind] < before.stock[kind]);
+    assert.deepEqual(after.used[id], ESSENCES.map((kind) => before.stock[kind] - after.stock[kind]).join());
+    assert.deepEqual({ ...after.used, [id]: 0 }, { ...before.used, [id]: 0 });
+    const now = await view();
+    assert.deepEqual([now.list, now.profile, now.solo, now.hash, await game.evaluate(() => document.querySelector('#unit-items-dialog').open)], [true, false, false, '', false]);
+    // Nothing left to add, and the list still works: a fight starts at once.
+    assert.equal(await game.evaluate(() => document.querySelector('[data-part^=add-]')), null);
+    await click('.ar-row [data-part=fight]');
+    await game.until(() => document.querySelector('#challenge-button').disabled, 5000);
+    noErrors(game);
+  }),
+
+  scenario('essence-whole', { savePath: saveWith('rich', (save) => { for (const id of ESSENCES) save.itemInventory[id] = 400; }) }, async ({ game, click, shot, openList, estimated, popup }) => {
+    // Enough for the last angel: exactly the amounts shown, then the character can go for it.
+    await openList();
+    await estimated();
+    await click('.ar-row .ar-flask');
+    await game.until(() => document.querySelector('[data-part^=add-]'));
+    const [label, pack] = await game.evaluate(() => { const line = document.querySelector('[data-part^=add-]').parentElement; return [line.innerText.replace(/\s+/g, ' '), [...line.querySelectorAll('b')].map((node) => Number(node.textContent))]; });
+    assert.match(label, /Should beat angel 10 \(est\.\) Add essences/);
+    await shot('offer');
+    await click('[data-part^=add-]');
+    const saves = game.state.saves;
+    await game.evaluate(() => { window.__frames = []; let last = performance.now(); (function step() { const now = performance.now(); __frames.push(now - last); last = now; requestAnimationFrame(step); })(); });
+    await click('[data-part=use-yes]');
+    await game.until(() => /^Essences added/.test(document.querySelector('.ar-tools .ss-message').textContent), 15000);
+    console.log(`     essences: longest stop ${Math.max(...await game.evaluate(() => __frames)).toFixed(0)} ms, ${game.state.saves - saves} saves by the game`);
+    await shot('after');
+    assert.deepEqual(ESSENCES.map((id) => 400 - game.state.save.itemInventory[id]), pack);
+    assert.equal(await game.evaluate(() => Boolean(document.querySelector('.ar-row .ss-start[data-part=fight]'))), true);
+    await click('.ar-row [data-part=fight]');
+    await popup();
+    noErrors(game);
+  }),
+
+  scenario('essence-early', {}, async ({ game, click, view, openList, estimated, popup }) => {
+    // During a fight and before the estimates are there: the fight, the essences and the new estimate all count.
+    await openList();
+    await game.evaluate(() => { const fight = document.querySelectorAll('.ar-row')[3].querySelector('[data-part=fight]'); fight.click(); });
+    await sleep(3000);
+    await game.evaluate((ms) => { const plain = window.setTimeout; window.setTimeout = (work, wait, ...more) => plain(work, wait || ms, ...more); }, 25); // Slow estimates.
+    await openList();
+    const name = 'Beneris';
+    await game.evaluate((wanted) => [...document.querySelectorAll('.ar-row')].find((node) => node.querySelector('strong').textContent === wanted).querySelector('.ar-flask').click(), name);
+    await game.until(() => document.querySelector('[data-part^=add-]'));
+    assert.notEqual(await game.evaluate(() => document.querySelector('.ar-working').textContent), '');
+    const used = () => ESSENCES.map((kind) => game.state.save.units['rare5-rare5_7'].permanentItemUses?.[kind] || 0);
+    const before = used();
+    await click('[data-part^=add-]');
+    await click('[data-part=use-yes]');
+    await game.until(() => /^Essences added/.test(document.querySelector('.ar-tools .ss-message').textContent), 15000);
+    assert.ok(used().every((count, index) => count > before[index]));
+    assert.equal(await game.evaluate(() => document.querySelector('#challenge-button').disabled), true);
+    await popup();
+    await estimated();
+    const shown = await game.evaluate((wanted) => [...document.querySelectorAll('.ar-row')].find((node) => node.querySelector('strong').textContent === wanted).querySelector('.ar-track small').textContent, name);
+    assert.match(shown, /82%/);
+    assert.equal((await view()).profile, false);
+    noErrors(game);
+  }),
+
+  scenario('essence-guard', {}, async ({ game, openList, estimated }) => {
+    // The game's "Use items" screen keeps the previous character when a page does not open. Nothing may be used then.
+    const stock = () => ESSENCES.map((id) => game.state.save.itemInventory[id]);
+    const before = stock();
+    const use = (id, name) => game.evaluate(async (unit, shown) => {
+      const { findPage, useEssences } = await import(StarlitMods.asset('angel-roster', 'game.mjs'));
+      const page = findPage();
+      await useEssences(page, unit, shown, { attack_up: 1, crit_rate_up: 1, crit_mult_up: 1, speed_up: 1 }, () => new Promise((done) => setTimeout(done, 50)));
+      await new Promise((done) => setTimeout(done, 500));
+      return [page.profile.classList.contains('is-open'), page.items.open, location.hash];
+    }, id, name);
+    const full = await game.evaluate(async () => {
+      const { connect, loadNames } = await import(StarlitMods.asset('angel-roster', 'game.mjs'));
+      return (await loadNames(await connect(StarlitMods.game), StarlitMods.game, 'en')).full('rare5-rare5_7');
+    });
+    for (const [id, name] of [['rare5-rare5_7', 'Somebody else'], ['nobody', full], ['nobody', 'Somebody else']]) assert.deepEqual(await use(id, name), [false, false, '']);
+    // More than the stock: the game refuses it.
+    await game.evaluate(async (unit, shown) => { const { findPage, useEssences } = await import(StarlitMods.asset('angel-roster', 'game.mjs')); await useEssences(findPage(), unit, shown, { attack_up: 99999 }, async () => {}); }, 'rare5-rare5_7', full);
+    await sleep(500);
+    assert.deepEqual(stock(), before);
+    // With the queue running, nothing can be added.
+    await openList();
+    await estimated();
+    await game.evaluate(tickRisers, 1);
+    await game.evaluate(() => document.querySelector('.ar-queue .ss-start').click());
+    await sleep(1500);
+    await openList();
+    await game.evaluate(() => document.querySelector('.ar-row .ar-flask').click());
+    await game.until(() => document.querySelector('[data-part^=add-]'));
+    assert.equal(await game.evaluate(() => { const add = document.querySelector('[data-part^=add-]'); add.click(); return add.disabled && !document.querySelector('.ar-ask'); }), true);
+    assert.deepEqual(stock(), before);
+    noErrors(game);
+  }),
+
   scenario('missing-element', { mod: modWithout('missing-start', '#satellite-result h2') }, async ({ game }) => {
     await sleep(1500);
     assert.equal(await game.evaluate(() => document.querySelector('#angel-roster-button, .ar-screen, .ar-popup')), null);
     assert.deepEqual(game.errors, ['[Angel Roster] turned off: #satellite-result h2-gone is missing']);
+  }),
+
+  scenario('missing-card', { mod: modWithout('missing-card', '#unit-items-dialog .challenge-item-name') }, async ({ game }) => {
+    await sleep(1500);
+    assert.equal(await game.evaluate(() => document.querySelector('#angel-roster-button, .ar-screen, .ar-popup')), null);
+    assert.deepEqual(game.errors, ['[Angel Roster] turned off: #unit-items-dialog .challenge-item-name-gone is missing']);
   }),
 
   scenario('missing-later', { mod: modWithout('missing-later', '.unit-detail-gear-socket.is-angel') }, async ({ game, click, view, shot, openList, estimated, pickRow }) => {
@@ -534,11 +674,12 @@ for (const [width, height] of [[1280, 720], [1024, 576]]) await scenario(`small-
   await sleep(500);
   await shot('list');
   await click('.ar-flask');
-  await game.until(() => document.querySelector('.ar-pack'));
+  await game.until(() => document.querySelector('[data-part^=add-]'));
+  await click('[data-part^=add-]');
   await click('.ar-queue .ss-button:not([hidden])');
   await sleep(300);
   await shot('cost');
-  const cut = await game.evaluate(() => [...document.querySelectorAll('.ar-screen :is(button, small, .ar-worn, .ar-done, .ar-goal, .ar-shown, .ar-queue > span, .ar-pack span)')].filter((node) => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map((node) => node.textContent));
+  const cut = await game.evaluate(() => [...document.querySelectorAll('.ar-screen :is(button, small, .ar-worn, .ar-done, .ar-goal, .ar-shown, .ar-queue > span, .ar-pack span, .ar-ask, .ar-ask strong, .ar-ask p)')].filter((node) => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map((node) => node.textContent));
   assert.deepEqual([...new Set(cut)], []);
   assert.ok(await game.evaluate(() => { const list = document.querySelector('.ar-list'); return list.scrollWidth <= list.clientWidth && list.clientHeight > 180; }));
   const slowest = await game.evaluate(() => new Promise((done) => {
@@ -547,7 +688,9 @@ for (const [width, height] of [[1280, 720], [1024, 576]]) await scenario(`small-
     (function step() { const now = performance.now(); frames.push(now - last); last = now; list.scrollTop += 120; if (frames.length < 100) requestAnimationFrame(step); else done(frames.sort((a, b) => b - a)); })();
   }));
   console.log(`     scrolling 278 rows: slowest frame ${slowest[0].toFixed(0)} ms, typical ${slowest[50].toFixed(0)} ms`);
-  // Escape empties the search first, then closes the list.
+  // Escape closes the question, then empties the search, then closes the list.
+  await escape();
+  assert.deepEqual([(await view()).list, await game.evaluate(() => document.querySelector('.ar-ask'))], [true, null]);
   await click('.ar-tools .name-search input');
   await game.cdp('Input.insertText', { text: 'eco' });
   await sleep(200);

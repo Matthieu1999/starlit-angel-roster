@@ -26,7 +26,7 @@ try {
       pause: async () => { longest = Math.max(longest, performance.now() - last); await new Promise((done) => setTimeout(done, 0)); last = performance.now(); },
     }));
     const all = rows.map((row) => ({ ...row, after: estimates[row.id].best, fights: estimates[row.id].fights }));
-    window.mine = Object.fromEntries(rows.map(({ id }) => [id, { damage: functions.soloReach(state, state.units[id], baseStats(functions, state.units[id])), level: state.units[id].constellation }]));
+    window.mine = Object.fromEntries(rows.map(({ id }) => [id, { damage: functions.soloReach(state, state.units[id], baseStats(functions, state.units[id])), level: state.units[id].constellation, favorite: state.units[id].favoriteSeconds }]));
     window.reach = functions.soloReach;
     return {
       owned: rows.length, twice: rows.length - new Set(rows.map((row) => row.id)).size, unnamed: rows.filter((row) => !row.name || row.name === row.id).length,
@@ -45,10 +45,11 @@ try {
     functionDeclaration: `function () {
       const live = Array.prototype.find.call(this, (value) => { try { return Object.hasOwn(value, 'soloRun') && Object.hasOwn(value, 'battleMode') && Object.hasOwn(value, 'satellite'); } catch { return false; } });
       if (!live) return null;
-      const out = { compared: 0, same: 0, levelMoved: 0, different: [] };
+      // The battle goes on meanwhile: skip who gained a level, or a minute as favorite, since the save was read.
+      const out = { compared: 0, same: 0, moved: 0, different: [] };
       for (const [id, mine] of Object.entries(window.mine)) {
         const unit = live.units[id], use = unit.permanentItemUses || {};
-        if (unit.constellation !== mine.level) { out.levelMoved += 1; continue; }
+        if (unit.constellation !== mine.level || unit.favoriteSeconds !== mine.favorite) { out.moved += 1; continue; }
         const stats = { attack: (unit.baseAttack + (use.attack_up || 0) * 100) * (1 + 100 * (unit.constellation - 1) / 998), speed: unit.baseSpeed + (use.speed_up || 0), critRate: Math.min(100, unit.baseCritRate + (use.crit_rate_up || 0) / 50), critMult: unit.baseCritMult + (use.crit_mult_up || 0) / 100 };
         const damage = window.reach(live, unit, stats);
         out.compared += 1;

@@ -33,7 +33,12 @@ const PAGE = {
   resultTitle: '#satellite-result h2',
   resultRetry: '#satellite-result .challenge-primary',
   resultLeave: '#satellite-result .challenge-secondary:last-child',
+  itemsOpen: '#unit-detail-items',
+  items: '#unit-items-dialog',
+  itemsName: '#unit-items-dialog .challenge-item-name',
+  itemsBack: '#unit-items-dialog .screen-back',
 };
+const itemCard = (id) => `#unit-items-dialog [data-item="${id}"]`;
 const ANGEL_SLOT = '.unit-detail-gear-socket.is-angel';
 const RESULT_CONTROLS = '.challenge-result-actions, .challenge-countdown';
 
@@ -101,14 +106,16 @@ export function essencePack(game, state, unit, count) {
   return { attack_up: count, crit_rate_up: Math.min(count, room), crit_mult_up: count, speed_up: Math.ceil((count * daily.speed_up) / daily.attack_up) };
 }
 
+export const essencesUsed = (unit) => Object.fromEntries(Object.keys(ESSENCES).map((id) => [id, unit.permanentItemUses?.[id] || 0]));
 export function withEssences(unit, pack) {
-  const used = unit.permanentItemUses || {};
-  return { ...unit, permanentItemUses: Object.fromEntries(Object.keys(ESSENCES).map((id) => [id, (used[id] || 0) + pack[id]])) };
+  const used = essencesUsed(unit);
+  return { ...unit, permanentItemUses: Object.fromEntries(Object.keys(ESSENCES).map((id) => [id, used[id] + pack[id]])) };
 }
 
 export async function loadNames(game, addressOf, language) {
   const catalog = await game.loadUnitNameCatalog(addressOf(NAMES));
-  return (id) => game.getLocalizedUnitNameParts(catalog, id, language).shortName;
+  const parts = (id) => game.getLocalizedUnitNameParts(catalog, id, language);
+  return Object.assign((id) => parts(id).shortName, { full: (id) => parts(id).fullName });
 }
 
 export const readSave = () => window.gameApi.loadGame();
@@ -128,6 +135,12 @@ export function findPage(root = document) {
   for (const [name, selector] of Object.entries(PAGE)) {
     page[name] = root.querySelector(selector);
     if (!page[name]) throw new Error(`${selector} is missing`);
+  }
+  page.cards = {};
+  for (const id of Object.keys(ESSENCES)) {
+    const card = root.querySelector(itemCard(id));
+    page.cards[id] = { amount: card?.querySelector('input'), use: card?.querySelector('.item-forge-use') };
+    if (!page.cards[id].amount || !page.cards[id].use) throw new Error(`${itemCard(id)} is missing`);
   }
   return page;
 }
@@ -156,15 +169,17 @@ export const isBusy = (page) => page.trigger.disabled && page.result.hidden;
 // The small window (F10) only shows the battle.
 export const isMini = () => document.documentElement.dataset.windowMode === 'mini';
 
-// Starts a real solo fight with the game's own buttons. Returns { started } or { started: false, reason }.
-export function startFight(page, id) {
+const isProfileOpen = (page) => page.profile.classList.contains('is-open');
+function openProfile(page, id) {
   history.pushState({ ...history.state, __unitProfileRoute: true, unitId: id }, '', `#/unit/${encodeURIComponent(id)}`);
   dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
-  const profileOpen = () => page.profile.classList.contains('is-open');
-  if (!profileOpen()) {
-    history.back();
-    return { started: false, reason: '' };
-  }
+  if (!isProfileOpen(page)) history.back();
+  return isProfileOpen(page);
+}
+
+// Starts a real solo fight with the game's own buttons. Returns { started } or { started: false, reason }.
+export function startFight(page, id) {
+  if (!openProfile(page, id)) return { started: false, reason: '' };
   const slot = page.profile.querySelector(ANGEL_SLOT);
   if (!slot) {
     page.profileClose.click();
@@ -172,11 +187,37 @@ export function startFight(page, id) {
   }
   slot.click();
   if (page.solo.open && page.solo.dataset.mode === 'solo') page.soloStart.click();
-  if (!page.solo.open && !profileOpen()) return { started: true };
+  if (!page.solo.open && !isProfileOpen(page)) return { started: true };
   const reason = page.solo.open ? page.soloMessage.textContent : '';
   if (page.solo.open) page.soloBack.click();
   page.profileClose.click();
   return { started: false, reason };
+}
+
+// Uses essences for good, with the game's own "Use items" screen. The game checks the stock and saves.
+// That screen keeps the previous character when a page did not open, so the name it shows is checked before every click.
+// One kind at a time: each use holds the game for about 0.3 s, `pause` lets it draw in between.
+export async function useEssences(page, id, fullName, pack, pause) {
+  if (!openProfile(page, id)) return;
+  try {
+    for (const [kind, count] of Object.entries(pack)) {
+      if (!count) continue;
+      if (!isProfileOpen(page)) return;
+      const { amount, use } = page.cards[kind];
+      page.itemsOpen.click();
+      const isRight = page.items.open && page.itemsName.textContent === fullName;
+      if (isRight) {
+        amount.value = count;
+        amount.dispatchEvent(new Event('input', { bubbles: true }));
+        use.click();
+      }
+      if (page.items.open) page.itemsBack.click();
+      if (!isRight) return;
+      await pause();
+    }
+  } finally {
+    if (isProfileOpen(page)) page.profileClose.click();
+  }
 }
 
 // Resolves to true when a result shows, to false when the game went back to normal battles without one.

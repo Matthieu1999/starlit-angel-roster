@@ -12,7 +12,7 @@ It adds an **Angels** button next to Challenge. The button opens one list with a
 - **Estimates.** How many angels each character should beat now, from the game's own simulation. Real fights vary a little, so treat it as an estimate.
 - **Fight in two clicks.** The fight is a normal one, on the main screen. The list then comes back with the result.
 - **Queue.** Tick characters and they fight one after another, about 23 seconds each. Open the list again to press **Stop**: the current fight ends normally and nothing starts after it.
-- **Essence cost.** The flask button shows how many essences a character needs for the next angel and for angel 10. The mod never spends any.
+- **Essences.** The flask button shows how many essences a character needs for the next angel and for angel 10. **Add essences** adds them from the list. When you do not have enough, **Add what you have** adds your stock for the next angel. You see the expected effect first, and the mod always asks you to confirm: used essences cannot be taken back.
 
 The mod is in English and French. Other languages get English.
 
@@ -42,7 +42,8 @@ The mod leaves nothing behind. Records set with it are normal records, saved by 
 
 ## Good to know
 
-- **Your save.** The mod reads it and never writes to it. Fights go through the game's own buttons, with their normal length and results, and the game saves them itself. As with any mod, you can make a copy of your save first: **Copy to new slot** in the Modloader.
+- **Your save.** The mod reads it and never writes to it. Fights and essences go through the game's own buttons, with their normal length, results and limits, and the game saves them itself. As with any mod, you can make a copy of your save first: **Copy to new slot** in the Modloader.
+- **Essences are permanent.** The mod only uses them after you confirm, for one character at a time, and never in the queue. The amount is the smallest one the estimate finds, so you may need to try the fight again. The game can stop for a moment while it adds them.
 - **Normal battles wait** during a solo fight. FEVER battles are not used up, and the mod does not start a fight during a Demon Gate battle.
 - **No network.** The mod sends and downloads nothing.
 - **After a game update.** If something the mod needs has changed, it shows a short message and turns itself off. The game keeps working.

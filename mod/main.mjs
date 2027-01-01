@@ -1,6 +1,6 @@
 // Starlit Archive: Idle Collector, unofficial "Angels" screen. The game saves by itself; this mod only reads the save and clicks the game's own buttons.
-import { addHeaderButton, buildState, connect, copyResult, essenceStock, fightEnd, findPage, gameReady, isBusy, isMini, leaveResult, loadNames, onLanguage, readAssets, readSave, startFight } from './game.mjs';
-import { canProgress, essenceCost, forecast, forecastAll, LAST_ANGEL, listRoster, raidGoal, runQueue } from './roster.mjs';
+import { addHeaderButton, buildState, connect, copyResult, essencesUsed, essenceStock, fightEnd, findPage, gameReady, isBusy, isMini, leaveResult, loadNames, onLanguage, readAssets, readSave, startFight, useEssences, withEssences } from './game.mjs';
+import { canProgress, essenceCost, essenceOffer, forecast, forecastAll, LAST_ANGEL, listRoster, raidGoal, runQueue } from './roster.mjs';
 import { createScreen, showNotice } from './screen.mjs';
 import { textsFor } from './text.mjs';
 
@@ -8,6 +8,7 @@ const RESULT_MS = 1500; // Time to see the game's own result window before the l
 const SAVE_TRIES = 5; // The game saves just after the fight, look again for up to 2 seconds.
 const SAVE_WAIT_MS = 400;
 const FREE_WAIT_MS = 500;
+const PAINT_MS = 50;
 
 const addressOf = (path) => window.StarlitMods.game(path);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -15,6 +16,7 @@ const estimates = new Map();
 let game, page, opener, assets, state, nameOf, screen, language, estimating;
 let fought = new Map(); // Records before the last fights, by id.
 let queue = null;
+let adding = false; // Essences are being used.
 let summary = null; // Queue result not shown yet because another screen was in front.
 
 const bestOf = (id) => game.satelliteBest(state.satellite, id);
@@ -29,7 +31,7 @@ async function readRoster() {
   screen?.remove();
   screen = createScreen({
     game, addressOf, text: textsFor(state.language), assets, nameOf,
-    onFight: guard(fight), onClose: () => estimating?.abort(), onCost: guard(costOf), onStart: guard(startQueue), onStop: stopQueue,
+    onFight: guard(fight), onClose: () => estimating?.abort(), onCost: guard(costOf), onUse: guard(addEssences), onStart: guard(startQueue), onStop: stopQueue,
   });
   language = state.language;
 }
@@ -63,13 +65,48 @@ async function open() {
 }
 
 // Essences for the first angel the character should not beat yet, and for the last one.
+// Part of a pack is only offered for the first of the two.
 async function costOf(id) {
   const from = state;
   const unit = from.units[id];
   const { best } = forecast(game, from, unit);
   const lines = [];
   for (const target of new Set([best + 1, LAST_ANGEL])) lines.push({ target, pack: await essenceCost(game, from, unit, target) });
-  return state === from ? { lines, stock: essenceStock(from) } : null;
+  const stock = essenceStock(from);
+  for (const [index, line] of lines.entries()) {
+    const offer = essenceOffer(game, from, unit, line, stock);
+    if (offer && (offer.isWhole || index === 0)) line.offer = offer;
+  }
+  return state === from ? { lines, stock } : null;
+}
+
+// Uses the essences the player has just confirmed, never more, then reads them back from the save.
+async function addEssences(id, uses) {
+  if (queue || adding) return;
+  const text = textsFor(language);
+  const wanted = JSON.stringify(essencesUsed(withEssences(state.units[id], uses)));
+  const isThere = () => JSON.stringify(essencesUsed(state.units[id])) === wanted;
+  adding = true;
+  screen.hold(true);
+  screen.say(text.adding);
+  try {
+    await wait(PAINT_MS);
+    await useEssences(page, id, nameOf.full(id), uses, () => wait(PAINT_MS));
+    for (let left = SAVE_TRIES; left; left -= 1) {
+      await readRoster();
+      if (isThere()) break;
+      await wait(SAVE_WAIT_MS);
+    }
+  } finally {
+    adding = false;
+    screen.hold(false);
+  }
+  estimates.set(id, forecast(game, state, state.units[id]));
+  show();
+  screen.say(isThere() ? text.added(nameOf(id)) : text.notAdded);
+  screen.focus(id);
+  // Estimates still running were made from the save as it was before.
+  await estimate({ sortAfter: false });
 }
 
 // Reads the save again once this character's fight is in it. False when the result on screen belongs to another fight.
@@ -86,6 +123,7 @@ async function readFight(id, attempts) {
 }
 
 async function fight(id) {
+  if (adding) return;
   const text = textsFor(language);
   if (queue || isBusy(page)) {
     screen.say(queue ? text.queueBusy : text.busy);
@@ -119,7 +157,7 @@ async function fight(id) {
 const covered = () => !screen.isOpen() && game.isScreenInFront();
 
 async function startQueue(ids) {
-  if (queue || !ids.length) return;
+  if (queue || adding || !ids.length) return;
   const mine = (queue = { stopping: false, fights: 0 });
   fought = new Map();
   summary = null;
