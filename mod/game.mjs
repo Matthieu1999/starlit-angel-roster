@@ -9,7 +9,7 @@ const MODULES = {
   'systems/elixir-well.js': ['dailyElixirs'],
   'systems/equipment.js': ['migrateUnitEquipment'],
   'systems/satellite.js': ['commitSatelliteResult', 'isRaidMember', 'normalizeSatelliteState', 'raidMemberIds', 'satelliteAttempts', 'satelliteBest', 'satelliteDefinition', 'satelliteEquipped'],
-  'systems/satellite-all.js': ['soloReach'],
+  'systems/satellite-all.js': ['soloFight', 'soloReach'],
   'ui/dialog-escape.js': ['stepBackOnEscape'],
   'ui/face-thumbs.js': ['createFaceThumbs'],
   'ui/name-search.js': ['createNameSearch'],
@@ -36,6 +36,7 @@ const PAGE = {
   itemsOpen: '#unit-detail-items',
   items: '#unit-items-dialog',
   itemsName: '#unit-items-dialog .challenge-item-name',
+  itemsMessage: '#unit-items-dialog .challenge-item-message',
   itemsBack: '#unit-items-dialog .screen-back',
 };
 const itemCard = (id) => `#unit-items-dialog [data-item="${id}"]`;
@@ -196,7 +197,8 @@ export function startFight(page, id) {
 
 // Uses essences for good, with the game's own "Use items" screen. The game checks the stock and saves.
 // That screen keeps the previous character when a page did not open, so the name it shows is checked before every click.
-// One kind at a time: each use holds the game for about 0.3 s, `pause` lets it draw in between.
+// One kind at a time: each use holds the game for about 0.3 s. `pause` gets the kind the game has just used and lets it draw.
+// Stops at the first use the game refuses.
 export async function useEssences(page, id, fullName, pack, pause) {
   if (!openProfile(page, id)) return;
   try {
@@ -211,9 +213,10 @@ export async function useEssences(page, id, fullName, pack, pause) {
         amount.dispatchEvent(new Event('input', { bubbles: true }));
         use.click();
       }
+      const isUsed = isRight && page.itemsMessage.dataset.tone === 'ok';
       if (page.items.open) page.itemsBack.click();
-      if (!isRight) return;
-      await pause();
+      if (!isUsed) return;
+      await pause(kind);
     }
   } finally {
     if (isProfileOpen(page)) page.profileClose.click();

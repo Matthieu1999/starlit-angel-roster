@@ -37,13 +37,34 @@ export function forecast(game, state, unit) {
   return { best: result.best, fights, wins, damage: result.totalDamage, share: Math.min(1, result.totalDamage / angels[base - 1].total) };
 }
 
+// How many simulated fights out of 100 defeat angel `target` with the angel worn now. Never 0 nor 100: it stays an estimate.
+// The luck is the same every time, so a character keeps the same figure until something about them changes.
+export const SAFE_CHANCE = 90;
+const CHANCE_FIGHTS = 200;
+export function winChance(game, state, unit, target) {
+  const { duration, angels } = game.satelliteDefinition();
+  const goal = angels[target - 1].total;
+  const stats = baseStats(game, unit);
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let wins = 0;
+  for (let fight = 0; fight < CHANCE_FIGHTS; fight += 1) if (game.soloFight(state, unit, stats, random, { seconds: duration, goal }) >= goal) wins += 1;
+  return Math.min(99, Math.max(1, Math.floor((wins * 100) / CHANCE_FIGHTS)));
+}
+
 const breathe = () => new Promise((done) => setTimeout(done, 0));
 
-// Smallest essence pack that should take this character to `target` angels, within 1%. Null when out of reach or stopped.
+// Smallest essence pack that should take this character to `target` angels.
+export const essenceCost = (game, state, unit, target, options) => smallestPack(game, state, unit, (stronger) => forecast(game, state, stronger).best >= target, options);
+// Smallest one that makes the next fight against angel `target` rarely lost.
+export const saferPack = (game, state, unit, target, options) => smallestPack(game, state, unit, (stronger) => winChance(game, state, stronger, target) >= SAFE_CHANCE, options);
+
+
+// Smallest pack with which `isEnough` holds, within 1%. Null when out of reach or stopped.
 const MAX_ESSENCES = 2 ** 20;
-export async function essenceCost(game, state, unit, target, { signal, pause = breathe } = {}) {
+async function smallestPack(game, state, unit, isEnough, { signal, pause = breathe } = {}) {
   const pack = (count) => essencePack(game, state, unit, count);
-  const reaches = (count) => forecast(game, state, withEssences(unit, pack(count))).best >= target;
+  const reaches = (count) => isEnough(withEssences(unit, pack(count)));
   let low = 0;
   let high = 1;
   while (!reaches(high)) {
@@ -63,16 +84,35 @@ export async function essenceCost(game, state, unit, target, { signal, pause = b
 }
 
 // What the stock allows toward `target`: the whole pack, or what there is of it. Null when there is nothing to add.
-// `from` and `to` are the estimated damage over what that angel needs, before and after.
-export function essenceOffer(game, state, unit, { target, pack }, stock) {
+// `from` and `to` are the estimated damage over what that angel needs, before and after. With `chance`, they are the chances to win.
+export function essenceOffer(game, state, unit, { target, pack, chance }, stock) {
   if (!pack) return null;
   const uses = Object.fromEntries(Object.keys(ESSENCES).map((id) => [id, Math.min(pack[id], stock[id])]));
   if (!Object.values(uses).some((count) => count > 0)) return null;
+  const isWhole = Object.keys(uses).every((id) => uses[id] === pack[id]);
+  const stronger = withEssences(unit, uses);
+  if (chance) return { uses, isWhole, isChance: true, from: chance, to: winChance(game, state, stronger, target) };
   const goal = game.satelliteDefinition().angels[target - 1].total;
   const now = forecast(game, state, unit);
-  const after = forecast(game, state, withEssences(unit, uses));
+  const after = forecast(game, state, stronger);
   const shareOf = ({ damage }) => Math.min(1, damage / goal);
-  return { uses, isWhole: Object.keys(uses).every((id) => uses[id] === pack[id]), reaches: after.best >= target, from: shareOf(now), to: shareOf(after) };
+  return { uses, isWhole, reaches: after.best >= target, from: shareOf(now), to: shareOf(after) };
+}
+
+// The packs to show: for the first angel the character should not beat yet, and for the last one. None once the last one should fall.
+// `chance` is there after a missed fight: what makes that one safer then comes first, unless it was only bad luck.
+// Part of a pack is only offered for the nearest angel.
+export async function essenceLines(game, state, unit, { best, chance }, stock) {
+  const last = game.satelliteDefinition().base;
+  const nearest = (chance ? game.satelliteBest(state.satellite, unit.id) : best) + 1;
+  const lines = [];
+  if (chance < SAFE_CHANCE) lines.push({ target: nearest, chance, pack: await saferPack(game, state, unit, nearest) });
+  if (best < last) for (const target of new Set([chance ? last : nearest, last])) lines.push({ target, pack: await essenceCost(game, state, unit, target) });
+  for (const line of lines) {
+    const offer = essenceOffer(game, state, unit, line, stock);
+    if (offer?.isWhole || (offer && line.target === nearest)) line.offer = offer;
+  }
+  return lines;
 }
 
 // Estimates everyone in short slices so the game keeps drawing. Returns false when stopped through `signal`.

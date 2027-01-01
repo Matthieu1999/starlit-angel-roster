@@ -1,6 +1,6 @@
 // Starlit Archive: Idle Collector, unofficial "Angels" screen. The game saves by itself; this mod only reads the save and clicks the game's own buttons.
 import { addHeaderButton, buildState, connect, copyResult, essencesUsed, essenceStock, fightEnd, findPage, gameReady, isBusy, isMini, leaveResult, loadNames, onLanguage, readAssets, readSave, startFight, useEssences, withEssences } from './game.mjs';
-import { canProgress, essenceCost, essenceOffer, forecast, forecastAll, LAST_ANGEL, listRoster, raidGoal, runQueue } from './roster.mjs';
+import { canProgress, essenceLines, forecast, forecastAll, LAST_ANGEL, listRoster, raidGoal, runQueue, winChance } from './roster.mjs';
 import { createScreen, showNotice } from './screen.mjs';
 import { textsFor } from './text.mjs';
 
@@ -15,6 +15,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const estimates = new Map();
 let game, page, opener, assets, state, nameOf, screen, language, estimating;
 let fought = new Map(); // Records before the last fights, by id.
+const missed = new Map(); // Strength at the last fight that set no record, by id. Gone when the game closes.
 let queue = null;
 let adding = false; // Essences are being used.
 let summary = null; // Queue result not shown yet because another screen was in front.
@@ -22,6 +23,14 @@ let summary = null; // Queue result not shown yet because another screen was in 
 const bestOf = (id) => game.satelliteBest(state.satellite, id);
 const attemptsOf = (id) => game.satelliteAttempts(state.satellite, id);
 const wornBy = (id) => game.satelliteEquipped(state.satellite, id)?.order || 0;
+
+const strengthOf = (id) => JSON.stringify([bestOf(id), essencesUsed(state.units[id])]);
+// After a fight lost against the estimate, with the same record and essences, it also says the chance to win the next one.
+function estimateOf(id, result = forecast(game, state, state.units[id])) {
+  const best = bestOf(id);
+  if (result.best <= best || missed.get(id) !== strengthOf(id)) return result;
+  return { ...result, chance: winChance(game, state, state.units[id], best + 1) };
+}
 
 async function readRoster() {
   assets ||= await readAssets();
@@ -45,8 +54,8 @@ async function estimate({ sortAfter }) {
   estimating = new AbortController();
   let done = 0;
   const finished = await forecastAll(game, state, (id, result) => {
-    estimates.set(id, result);
-    screen.setEstimate(id, result, (done += 1));
+    estimates.set(id, estimateOf(id, result));
+    screen.setEstimate(id, estimates.get(id), (done += 1));
   }, estimating);
   if (!finished) return;
   screen.endEstimates();
@@ -64,20 +73,12 @@ async function open() {
   await estimate({ sortAfter: !queue });
 }
 
-// Essences for the first angel the character should not beat yet, and for the last one.
-// Part of a pack is only offered for the first of the two.
 async function costOf(id) {
   const from = state;
-  const unit = from.units[id];
-  const { best } = forecast(game, from, unit);
-  const lines = [];
-  for (const target of new Set([best + 1, LAST_ANGEL])) lines.push({ target, pack: await essenceCost(game, from, unit, target) });
   const stock = essenceStock(from);
-  for (const [index, line] of lines.entries()) {
-    const offer = essenceOffer(game, from, unit, line, stock);
-    if (offer && (offer.isWhole || index === 0)) line.offer = offer;
-  }
-  return state === from ? { lines, stock } : null;
+  const expected = estimateOf(id);
+  const lines = await essenceLines(game, from, from.units[id], expected, stock);
+  return state === from ? { lines, stock, chance: expected.chance } : null;
 }
 
 // Uses the essences the player has just confirmed, never more, then reads them back from the save.
@@ -91,7 +92,10 @@ async function addEssences(id, uses) {
   screen.say(text.adding);
   try {
     await wait(PAINT_MS);
-    await useEssences(page, id, nameOf.full(id), uses, () => wait(PAINT_MS));
+    await useEssences(page, id, nameOf.full(id), uses, (kind) => {
+      screen.markUsed(kind);
+      return wait(PAINT_MS);
+    });
     for (let left = SAVE_TRIES; left; left -= 1) {
       await readRoster();
       if (isThere()) break;
@@ -101,7 +105,7 @@ async function addEssences(id, uses) {
     adding = false;
     screen.hold(false);
   }
-  estimates.set(id, forecast(game, state, state.units[id]));
+  estimates.set(id, estimateOf(id));
   show();
   screen.say(isThere() ? text.added(nameOf(id)) : text.notAdded);
   screen.focus(id);
@@ -109,12 +113,13 @@ async function addEssences(id, uses) {
   await estimate({ sortAfter: false });
 }
 
-// Reads the save again once this character's fight is in it. False when the result on screen belongs to another fight.
-async function readFight(id, attempts) {
+// Reads the save again once this character's fight is in it; `best` is the record before it. False when the result on screen belongs to another fight.
+async function readFight(id, attempts, best) {
   for (let left = SAVE_TRIES; left; left -= 1) {
     await readRoster();
     if (attemptsOf(id) > attempts) {
-      estimates.set(id, forecast(game, state, state.units[id]));
+      if (bestOf(id) === best) missed.set(id, strengthOf(id));
+      estimates.set(id, estimateOf(id));
       return true;
     }
     await wait(SAVE_WAIT_MS);
@@ -130,7 +135,7 @@ async function fight(id) {
     return;
   }
   const attempts = attemptsOf(id);
-  const records = new Map([[id, bestOf(id)]]);
+  const best = bestOf(id);
   screen.close();
   const { started, reason } = startFight(page, id);
   if (!started) {
@@ -140,12 +145,13 @@ async function fight(id) {
   }
   if (!(await fightEnd(page))) return;
   await wait(RESULT_MS);
+  while (adding) await wait(PAINT_MS);
   // Nothing to bring back when the player already moved on.
   if (page.result.hidden) return;
   const result = copyResult(page);
-  if (!(await readFight(id, attempts))) return;
+  if (!(await readFight(id, attempts, best))) return;
   if (queue || page.result.hidden || covered() || isMini()) return;
-  fought = records;
+  fought = new Map([[id, best]]);
   show();
   screen.open();
   screen.showResult(id, result);
@@ -213,7 +219,7 @@ async function queueFight(id, mine) {
   if (!(await fightEnd(page))) return { reason: '' };
   await wait(RESULT_MS);
   // The player, or another mod, started another fight over this one: its result is theirs.
-  if (!(await readFight(id, attempts))) {
+  if (!(await readFight(id, attempts, best))) {
     mine.lost = true;
     return { reason: '' };
   }

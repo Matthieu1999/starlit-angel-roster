@@ -27,7 +27,7 @@ If one fails, the message names what is missing. Every name taken from the game 
 - [ ] One fight from the list, then back to the list with the result.
 - [ ] A queue of two: F10 during the first fight, back to the normal window at the end, the result shows.
 - [ ] A queue of two: **Stop** during the first fight, nothing starts after it.
-- [ ] Flask button, **Add what you have** or **Add essences**, **Use them**: the character's "Use items" screen shows the same new totals, and the stock went down by the amounts shown.
+- [ ] Flask button, **Add what you have** or **Add essences**, **Use them**: each essence gets a tick, then the character's "Use items" screen shows the same new totals, and the stock went down by the amounts shown.
 - [ ] Mod switched off: no button, the game is as before.
 - [ ] No error line from Angel Roster in the newest `game-<date>.log`.
 

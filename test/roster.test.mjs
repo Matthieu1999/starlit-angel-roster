@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { baseStats, buildState, connect } from '../mod/game.mjs';
-import { arrange, essenceCost, essenceOffer, FILTERS, forecast, forecastAll, listRoster, raidGoal, runQueue, SORTS } from '../mod/roster.mjs';
+import { arrange, essenceCost, essenceLines, essenceOffer, FILTERS, forecast, forecastAll, listRoster, raidGoal, runQueue, SAFE_CHANCE, saferPack, SORTS, winChance } from '../mod/roster.mjs';
 import { duration, TEXTS } from '../mod/text.mjs';
 import { inspect } from '../tools/release.mjs';
 
@@ -26,6 +26,7 @@ const game = {
   brokenSeals: () => 0,
   dailyElixirs: (seals) => ({ attack_up: seals * 20, speed_up: seals * 5 }),
   soloReach: (state, unit, stats) => stats.attack * (1 + (state.satellite.byUnit[unit.id]?.equipped || 0)),
+  soloFight: (state, unit, stats, random) => game.soloReach(state, unit, stats) * (0.5 + random()),
   commitSatelliteResult(state, id, totalDamage) {
     const entry = (state.satellite.byUnit[id] ||= { best: 0, equipped: 0, attempts: 0 });
     const defeated = angels.filter((angel) => totalDamage >= angel.total).length;
@@ -125,6 +126,43 @@ test('offers what the stock allows, never more', () => {
   assert.deepEqual(state, before);
 });
 
+test('after a lost fight, finds what makes the next one safer', async () => {
+  // Simulated damage goes from half to one and a half times the estimate.
+  const chance = (attack) => { const one = make([asset('a', attack)], { a: { constellation: 1 } }); return winChance(game, one, one.units.a, 3); };
+  assert.ok(Math.abs(chance(1000) - 50) < 8);
+  assert.equal(chance(1000), chance(1000));
+  assert.deepEqual([chance(1), chance(1e6)], [1, 99]);
+
+  const state = make([asset('a', 1000)], { a: { constellation: 1 } });
+  const unit = state.units.a;
+  const before = structuredClone(state);
+  const line = { target: 3, chance: winChance(game, state, unit, 3), pack: await saferPack(game, state, unit, 3) };
+  const plenty = { attack_up: 99, crit_rate_up: 99, crit_mult_up: 99, speed_up: 99 };
+  const whole = essenceOffer(game, state, unit, line, plenty);
+  assert.deepEqual([whole.uses, whole.isWhole, whole.isChance, whole.from], [line.pack, true, true, line.chance]);
+  assert.ok(whole.to >= SAFE_CHANCE);
+  const part = essenceOffer(game, state, unit, line, { ...plenty, attack_up: 1 });
+  assert.ok(!part.isWhole && part.to >= part.from && part.to < SAFE_CHANCE);
+  assert.deepEqual(state, before);
+});
+
+test('proposes essences only where they help, and part of a pack only for the nearest angel', async () => {
+  const lines = async (record, estimate, count) => {
+    const state = make([asset('a', 20)], { a: { constellation: 1 } }, { a: { best: record, equipped: record, attempts: 1 } });
+    const found = await essenceLines(game, state, state.units.a, estimate, { attack_up: count, crit_rate_up: count, crit_mult_up: count, speed_up: count });
+    return found.map(({ target, chance, offer }) => [target, chance ? 'safer' : 'beat', offer ? (offer.isWhole ? 'whole' : 'part') : '-'].join(' '));
+  };
+  // The last angel is the fourth here.
+  assert.deepEqual(await lines(2, { best: 2 }, 1), ['3 beat part', '4 beat -']);
+  assert.deepEqual(await lines(2, { best: 2 }, 999), ['3 beat whole', '4 beat whole']);
+  assert.deepEqual(await lines(3, { best: 3 }, 1), ['4 beat part']);
+  assert.deepEqual(await lines(3, { best: 4 }, 999), []);
+  assert.deepEqual(await lines(2, { best: 3, chance: 60 }, 1), ['3 safer part', '4 beat -']);
+  assert.deepEqual(await lines(3, { best: 4, chance: 60 }, 1), ['4 safer part']);
+  assert.deepEqual(await lines(3, { best: 4, chance: 95 }, 999), []);
+  assert.deepEqual(await lines(2, { best: 3, chance: 95 }, 1), ['4 beat -']);
+});
+
 test('raid goal counts real members only and ends when nobody is missing', () => {
   const full = { best: 4, equipped: 4, attempts: 1 };
   const goal = (ids) => raidGoal(game, { satellite: { byUnit: Object.fromEntries(ids.map((id) => [id, full])) } });
@@ -200,7 +238,7 @@ test('every language has every text', () => {
 test('connect names the game function that is gone', async () => {
   const all = new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : () => {}) });
   assert.equal(typeof (await connect(String, async () => all)).soloReach, 'function');
-  await assert.rejects(connect(String, async (path) => (path === 'systems/satellite-all.js' ? {} : all)), /satellite-all\.js: soloReach is missing/);
+  await assert.rejects(connect(String, async (path) => (path === 'systems/satellite-all.js' ? {} : all)), /satellite-all\.js: soloFight is missing/);
 });
 
 test('the mod never saves, writes a file or uses the network', () => {

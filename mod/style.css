@@ -57,6 +57,7 @@
 .ar-score p small { font: 600 13px var(--ui-font); color: var(--ss-sub); }
 .ar-score p em { font-style: normal; color: #9be6f8; }
 .ar-score > small { font-size: 12.5px; color: var(--ss-sub); }
+.ar-score > .ar-missed { color: #ffb39c; }
 .ar-worn { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 13.5px; font-weight: 700; }
 .ar-worn img { width: 40px; height: 40px; object-fit: cover; border: 1px solid rgba(190,210,244,.45); }
 .ar-worn b { display: block; font: 600 18px/1 "Teko", var(--ui-font); color: #ffe3a0; }
@@ -69,12 +70,16 @@
 .ar-pack { display: grid; grid-template-columns: 150px repeat(4, minmax(66px, 84px)) minmax(0, 1fr) auto; align-items: center; min-height: 34px; }
 .ar-pack > small { padding: 0 10px; text-align: right; font-size: 13px; color: #9be6f8; }
 .ar-row .ar-pack button { height: 32px; width: 176px; padding: 0 12px; font-size: 13.5px; letter-spacing: 0; }
-.ar-row .ar-pack button:disabled { opacity: .45; }
+.ar-row button:disabled { opacity: .45; }
 .ar-ask { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 8px 12px; border: 1px solid #f4d282aa; background: rgba(244,210,130,.1); }
 .ar-ask > div { flex: 1; min-width: 0; }
 .ar-ask strong { color: var(--ss-text); font-size: 14.5px; }
 .ar-ask p { display: flex; gap: 18px; margin: 4px 0; }
 .ar-ask small { font-size: 12.5px; color: #ffe1a1; }
+.ar-ask em { width: 262px; text-align: center; font-style: normal; color: #ffe1a1; }
+.ar-ask p span::after { content: "✓"; visibility: hidden; font-weight: 700; color: #8df0a8; }
+.ar-ask p .is-used::after { visibility: visible; }
+.ar-cost > p { min-height: 34px; display: flex; align-items: center; color: #9be6f8; }
 .ar-row .ar-ask button { flex: none; width: 126px; height: 36px; padding: 0 12px; font-size: 14px; letter-spacing: 0; }
 .ar-pack > span:nth-child(n+2), .ar-ask p span { display: flex; align-items: center; gap: 7px; color: var(--ss-text); }
 .ar-pack em { grid-column: 2 / -1; font-style: normal; }

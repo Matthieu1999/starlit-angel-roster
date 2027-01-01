@@ -1,6 +1,6 @@
 // The roster screen and the result pop-up. They only show what they are given and report clicks.
 import { angelFaceUrl, crestUrl, ESSENCES, essenceUrl, rarityLogo } from './game.mjs';
-import { arrange, canProgress, FILTERS, isFinished, LAST_ANGEL, SORTS } from './roster.mjs';
+import { arrange, canProgress, FILTERS, isFinished, LAST_ANGEL, SAFE_CHANCE, SORTS } from './roster.mjs';
 import { duration } from './text.mjs';
 
 const RARITIES = [1, 2, 3, 4, 5];
@@ -41,7 +41,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
   let queue = null;
   const costs = new Map();
   let costShown = '';
-  let asking = null; // Essences to confirm: { id, target, uses }.
+  let asking = null; // Essences to confirm: { id, target, uses, effect }, then `used` once confirmed: the kinds the game has used so far.
 
   function toggle(set, value, node) {
     if (!set.delete(value)) set.add(value);
@@ -138,35 +138,46 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     return node;
   }
 
-  const drawEssence = (id, count, isShort) => h('span', { className: isShort ? 'is-short' : '', title: text.essences[id] }, picture(essenceUrl(addressOf, id), text.essences[id]), h('b', { textContent: count.toLocaleString() }));
-  function drawPack(label, pack, stock, offer = []) {
+  const drawEssence = (id, count, className = '', sign = '') => h('span', { className, title: text.essences[id] }, picture(essenceUrl(addressOf, id), text.essences[id]), h('b', { textContent: sign + count.toLocaleString() }));
+  function drawPack(label, pack, stock, offer = [], sign = '') {
     return h('div', { className: 'ar-pack' }, h('span', { textContent: label }), ...(pack
-      ? Object.keys(ESSENCES).map((id) => drawEssence(id, pack[id], stock?.[id] < pack[id]))
+      ? Object.keys(ESSENCES).map((id) => drawEssence(id, pack[id], stock?.[id] < pack[id] ? 'is-short' : '', sign))
       : [h('em', { textContent: text.costNever })]), ...offer);
   }
-  const effectOf = (target, { reaches, from, to }) => (reaches ? text.shouldBeat(target) : text.damageFor(target, Math.floor(from * 100), Math.floor(to * 100)));
+  function effectOf(target, { isChance, reaches, from, to }) {
+    if (isChance) return text.chanceFor(from, to);
+    return reaches ? text.shouldBeat(target) : text.damageFor(target, Math.floor(from * 100), Math.floor(to * 100));
+  }
+  const isAdding = (id) => asking?.id === id && Boolean(asking.used);
   function drawOffer(row, target, offer) {
-    const add = part(`add-${target}`, button(offer.isWhole ? 'ss-start' : 'ss-button', offer.isWhole ? text.add : text.addStock, () => ask({ id: row.id, target, uses: offer.uses })));
-    add.disabled = Boolean(queue);
-    return [h('small', { textContent: effectOf(target, offer) }), add];
+    const effect = effectOf(target, offer);
+    const add = part(`add-${target}`, button(offer.isWhole ? 'ss-start' : 'ss-button', offer.isWhole ? text.add : text.addStock, () => ask({ id: row.id, target, uses: offer.uses, effect })));
+    add.disabled = Boolean(queue) || isAdding(row.id);
+    return [h('small', { textContent: effect }), add];
   }
   // Essences are gone for good once used: nothing is used without this question, which names the exact amounts.
-  function drawQuestion(row, { target, offer }) {
-    const { uses } = asking;
+  // Once confirmed it stays until the new amounts are there, and ticks each essence the game has used.
+  function drawQuestion(row) {
+    const { uses, used, effect } = asking;
     return h('div', { className: 'ar-ask', role: 'group', ariaLabel: text.useAsk(row.name) },
-      h('div', {}, h('strong', { textContent: text.useAsk(row.name) }), h('p', {}, ...Object.keys(uses).filter((id) => uses[id]).map((id) => drawEssence(id, uses[id]))), h('small', { textContent: `${text.useForGood} ${effectOf(target, offer)}` })),
-      part('use-no', button('ss-button', text.useNo, () => ask(null), 'close')),
-      part('use-yes', button('ss-start', text.useYes, () => {
-        if (!asking) return;
-        ask(null);
-        onUse(row.id, uses);
-      }, 'none')));
+      h('div', {}, h('strong', { textContent: text.useAsk(row.name) }), h('p', {}, ...Object.keys(uses).filter((id) => uses[id]).map((id) => drawEssence(id, uses[id], used?.includes(id) ? 'is-used' : ''))), h('small', { textContent: `${text.useForGood} ${effect}` })),
+      ...(used ? [h('em', { textContent: text.adding })] : [
+        part('use-no', button('ss-button', text.useNo, () => ask(null), 'close')),
+        part('use-yes', button('ss-start', text.useYes, () => {
+          if (!asking || asking.used) return;
+          asking = { ...asking, used: [] };
+          refresh(row.id);
+          onUse(row.id, uses);
+        }, 'none'))]));
   }
   function drawCost(row) {
     const cost = costs.get(row.id);
     if (!cost) return h('div', { className: 'ar-cost', textContent: text.computing });
-    const panel = h('div', { className: 'ar-cost' }, ...cost.lines.map(({ target, pack, offer }) => drawPack(text.costTo(target), pack, cost.stock, offer && drawOffer(row, target, offer))), drawPack(text.costStock, cost.stock));
-    if (asking?.id === row.id) panel.append(drawQuestion(row, cost.lines.find(({ target }) => target === asking.target)));
+    const panel = h('div', { className: 'ar-cost' });
+    if (cost.chance >= SAFE_CHANCE) panel.append(h('p', { textContent: text.unlucky(cost.chance) }));
+    else if (!cost.lines.length) panel.append(h('p', { textContent: text.noneNeeded(LAST_ANGEL) }));
+    panel.append(...cost.lines.map(({ target, chance, pack, offer }) => drawPack(chance ? text.costSafer(target) : text.costTo(target), pack, cost.stock, offer && drawOffer(row, target, offer), chance && '+')), drawPack(text.costStock, cost.stock));
+    if (asking?.id === row.id) panel.append(drawQuestion(row));
     return panel;
   }
   // Opens or closes the question. Cancel gets the focus, so that Enter does not use anything by mistake.
@@ -198,7 +209,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
   function lookOf(row) {
     const { estimate, ...rest } = row;
     const cost = row.id === costShown;
-    return JSON.stringify([rest, estimate && [estimate.best, estimate.wins, Math.floor(estimate.share * 100)], fought.get(row.id), ticked.has(row.id), queue && [queue.id === row.id], cost, cost && costs.get(row.id), asking?.id === row.id && asking]);
+    return JSON.stringify([rest, estimate && [estimate.best, estimate.wins, Math.floor(estimate.share * 100), estimate.chance], fought.get(row.id), ticked.has(row.id), queue && [queue.id === row.id], cost, cost && costs.get(row.id), asking?.id === row.id && asking]);
   }
 
   function drawRow(row) {
@@ -221,6 +232,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     else if (row.best > fought.get(row.id)) detail = h('small', { className: 'ar-tag', textContent: text.newRecord(fought.get(row.id), row.best) });
     else if (finished) detail = h('small', { textContent: text.allDown });
     else if (!estimate) detail = h('small', { textContent: text.computing });
+    else if (estimate.chance) detail = h('small', { className: 'ar-missed', textContent: text.missed(estimate.chance) });
     else detail = h('small', { textContent: [!row.tried && text.neverTried, rises ? text.fights(estimate.wins) : text.noProgress].filter(Boolean).join(' · ') });
 
     const logo = rarityLogo(addressOf, row.rare);
@@ -244,6 +256,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     cost.ariaExpanded = String(row.id === costShown);
     const fight = part('fight', button(rises ? 'ss-start' : 'ss-button', text.fight, () => onFight(row.id), 'none'));
     fight.ariaLabel = text.fightWith(row.name);
+    cost.disabled = fight.disabled = isAdding(row.id);
     node.append(cost, fight);
     if (row.id === costShown) node.append(drawCost(row));
     return node;
@@ -361,6 +374,10 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     untick(id) { ticked.delete(id); },
     // No click and no key gets through while the game's pages are used behind the list.
     hold(on) { dialog.inert = on; },
+    markUsed(kind) {
+      asking = { ...asking, used: [...asking.used, kind] };
+      refresh(asking.id);
+    },
     focus(id) { nodes.get(id)?.querySelector('[data-part=cost]')?.focus({ preventScroll: true }); },
     setEstimate(id, estimate, done) {
       rows.get(id).estimate = estimate;
