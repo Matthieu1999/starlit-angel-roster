@@ -1,4 +1,4 @@
-# Project memory: Angel Roster (provisional name)
+# Project memory: Angel Roster
 
 Unofficial, free mod for the Steam game *Starlit Archive: Idle Collector* (app 4433840). It adds an "Angels" screen that lists every owned character with their solo Satellite Angel record, an estimate and a Fight button.
 
@@ -9,7 +9,7 @@ Unofficial, free mod for the Steam game *Starlit Archive: Idle Collector* (app 4
 - 2026-12-31: phase 2, version 1 of the screen done and checked in the test bench on game 1.3.1: "Angels" button after "Challenge", list, sorts, filters, search, raid counter, Fight, return to the list with a result pop-up, English and French. Tried by the owner in the real game the same day through the Modloader: fine, nothing in the logs.
 - 2026-12-31: phase 3 done and checked in the test bench (0.2.0): fight queue with a clean Stop, and essence cost per character. The owner ran it in the real game: the queue works. They asked to watch the fights on the main screen and to get a result after Withdraw; done in 0.2.1, checked in the bench.
 - 2026-12-31: phase 4 (robustness) done and checked in the test bench (0.3.0). The owner ran it in the real game on 2027-01-01: queue, F10 and Withdraw as expected, nothing in the logs.
-- 2027-01-01: phase 5 prepared: version 1.0.0 (same code as 0.3.0), README, MIT licence, ZIP, release check, update checklist. **The git repository is local only; nothing goes to GitHub before the owner says so.** The owner installed the ZIP by dropping it on the Modloader: it offers to replace the older version, and that works.
+- 2027-01-01: phase 5 done: version 1.0.0 (same code as 0.3.0), README, MIT licence, ZIP, release check, update checklist. The owner put it on GitHub the same day (`Matthieu1999/starlit-angel-roster`, release `v1.0.0`), private first. Only the owner pushes to `main` and publishes. The owner installed the ZIP by dropping it on the Modloader: it offers to replace the older version, and that works.
 - Checked against game **1.3.0** (Steam build 27776862), then **1.3.1** (build 27809842, installed 2026-12-31). On 1.3.1 the satellite, save-profile, save-seal and FEVER files are byte-identical; `runtime.js`, `main.js`, `preload.js`, `index.html` and `equipment-combat.js` changed. The fight, estimate and FEVER checks were run again on 1.3.1 with the same results.
 - **Not checked:** the real F10 key (the bench sends the page the same message as the game's main process); the Toolkit's own launcher and its older Modloader edition 1.3.3, which replaces whole files made for game 1.3.0; a pending ending.
 
