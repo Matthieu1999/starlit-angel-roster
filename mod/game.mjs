@@ -28,6 +28,7 @@ const PAGE = {
   solo: '#satellite-dialog',
   soloStart: '#satellite-dialog .ss-start',
   soloMessage: '#satellite-dialog .ss-message',
+  raidTab: '#satellite-dialog .ss-tab:last-child',
   soloBack: '#satellite-dialog .screen-back',
   result: '#satellite-result',
   resultTitle: '#satellite-result h2',
@@ -65,8 +66,8 @@ export async function connect(addressOf, load = (address) => import(address)) {
 export function buildState(game, save, assets) {
   const ids = assets.map((asset) => asset.id);
   const data = game.migrateSaveData(save || {}, ids);
-  const { equipment, stars, pinboard, asterism, language, itemInventory, challengeProgress } = data;
-  const state = { equipment, stars, pinboard, asterism, language, itemInventory, challengeProgress, satellite: game.normalizeSatelliteState(data.satellite, ids), units: {} };
+  const { equipment, stars, pinboard, asterism, language, itemInventory, challengeProgress, favoriteUnitId } = data;
+  const state = { equipment, stars, pinboard, asterism, language, itemInventory, challengeProgress, favoriteUnitId, satellite: game.normalizeSatelliteState(data.satellite, ids), units: {} };
   for (const asset of assets) {
     const saved = data.units?.[asset.id];
     const unit = {
@@ -178,15 +179,34 @@ function openProfile(page, id) {
   return isProfileOpen(page);
 }
 
-// Starts a real solo fight with the game's own buttons. Returns { started } or { started: false, reason }.
-export function startFight(page, id) {
-  if (!openProfile(page, id)) return { started: false, reason: '' };
+// Opens this character's page and the Satellite Angels on top of it. The game picks the raid side for a raid member.
+function openAngels(page, id) {
+  if (!openProfile(page, id)) return false;
   const slot = page.profile.querySelector(ANGEL_SLOT);
   if (!slot) {
     page.profileClose.click();
     throw new Error(`${ANGEL_SLOT} is missing`);
   }
   slot.click();
+  return true;
+}
+
+// Opens the game's raid window. Resolves when it closes, to true if a battle was started there.
+export async function visitRaid(page, id) {
+  if (!openAngels(page, id)) return false;
+  if (page.solo.open) {
+    if (page.solo.dataset.mode !== 'raid') page.raidTab.click();
+    await new Promise((done) => page.solo.addEventListener('close', done, { once: true }));
+  }
+  // The game closes the character page itself when a battle starts.
+  if (!isProfileOpen(page)) return true;
+  page.profileClose.click();
+  return false;
+}
+
+// Starts a real solo fight with the game's own buttons. Returns { started } or { started: false, reason }.
+export function startFight(page, id) {
+  if (!openAngels(page, id)) return { started: false, reason: '' };
   if (page.solo.open && page.solo.dataset.mode === 'solo') page.soloStart.click();
   if (!page.solo.open && !isProfileOpen(page)) return { started: true };
   const reason = page.solo.open ? page.soloMessage.textContent : '';

@@ -1,5 +1,5 @@
 // Starlit Archive: Idle Collector, unofficial "Angels" screen. The game saves by itself; this mod only reads the save and clicks the game's own buttons.
-import { addHeaderButton, buildState, connect, copyResult, essencesUsed, essenceStock, fightEnd, findPage, gameReady, isBusy, isMini, leaveResult, loadNames, onLanguage, readAssets, readSave, startFight, useEssences, withEssences } from './game.mjs';
+import { addHeaderButton, buildState, connect, copyResult, essencesUsed, essenceStock, fightEnd, findPage, gameReady, isBusy, isMini, leaveResult, loadNames, onLanguage, readAssets, readSave, startFight, useEssences, visitRaid, withEssences } from './game.mjs';
 import { canProgress, essenceLines, forecast, forecastAll, LAST_ANGEL, listRoster, raidGoal, runQueue, winChance } from './roster.mjs';
 import { createScreen, showNotice } from './screen.mjs';
 import { textsFor } from './text.mjs';
@@ -40,7 +40,7 @@ async function readRoster() {
   screen?.remove();
   screen = createScreen({
     game, addressOf, text: textsFor(state.language), assets, nameOf,
-    onFight: guard(fight), onClose: () => estimating?.abort(), onCost: guard(costOf), onUse: guard(addEssences), onStart: guard(startQueue), onStop: stopQueue,
+    onFight: guard(fight), onClose: () => estimating?.abort(), onCost: guard(costOf), onUse: guard(addEssences), onRaid: guard(openRaid), onStart: guard(startQueue), onStop: stopQueue,
   });
   language = state.language;
 }
@@ -110,6 +110,25 @@ async function addEssences(id, uses) {
   screen.say(isThere() ? text.added(nameOf(id)) : text.notAdded);
   screen.focus(id);
   // Estimates still running were made from the save as it was before.
+  await estimate({ sortAfter: false });
+}
+
+// The game's raid window, over the list, for the favorite or else a raid member.
+async function openRaid() {
+  if (queue || adding) return;
+  if (isBusy(page)) {
+    screen.say(textsFor(language).busy);
+    return;
+  }
+  const isFighting = await visitRaid(page, state.units[state.favoriteUnitId]?.constellation > 0 ? state.favoriteUnitId : game.raidMemberIds(state.satellite)[0]);
+  if (!screen.isOpen()) return;
+  if (isFighting) {
+    screen.close(); // It would hide the battle.
+    return;
+  }
+  // Angels can be equipped there.
+  await readRoster();
+  show();
   await estimate({ sortAfter: false });
 }
 

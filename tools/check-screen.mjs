@@ -312,6 +312,84 @@ const checks = [
     noErrors(game);
   }),
 
+  scenario('raid-team', {}, async ({ game, click, escape, view, shot, openList, estimated }) => {
+    // The raid window over the list, with the favorite; the formation editor works there; Escape goes back step by step.
+    const shown = () => game.evaluate(() => { const dialog = document.querySelector('#satellite-dialog'); return [dialog.open, dialog.dataset.mode, document.querySelector('.ss-who span').textContent]; });
+    await openList();
+    await estimated();
+    await shot('button');
+    await click('.ar-goal');
+    await game.until(() => document.querySelector('#satellite-dialog').open);
+    const [, mode, who] = await shown();
+    assert.equal(mode, 'raid');
+    assert.match(who, /^Kanade/);
+    await shot('window');
+    await click('#satellite-dialog .ss-edit');
+    await game.until(() => document.querySelector('#raid-formation-board')?.open);
+    await escape();
+    assert.deepEqual([(await shown())[0], (await view()).list], [true, true]);
+    await escape();
+    await sleep(600);
+    let now = await view();
+    assert.deepEqual([now.solo, now.profile, now.list, now.hash], [false, false, true, '']);
+    await estimated();
+
+    // A raid started there: the list leaves the way, and the game keeps its own result.
+    await click('.ar-goal');
+    await game.until(() => document.querySelector('#satellite-dialog').open);
+    const { attempts } = game.state.save.satellite.raid;
+    await click('#satellite-dialog .ss-start');
+    await sleep(500);
+    now = await view();
+    assert.deepEqual([now.solo, now.profile, now.list], [false, false, false]);
+    // Opened again during the raid: a message instead of a window that could cut it short.
+    await openList();
+    if (await game.evaluate(() => document.querySelector('#challenge-button').disabled)) {
+      await click('.ar-goal');
+      assert.match((await view()).message, /special battle/);
+      assert.equal((await view()).solo, false);
+    }
+    await click('.ar-screen .screen-back');
+    await game.until(() => !document.querySelector('#satellite-result').hidden, 40000);
+    await sleep(2500);
+    now = await view();
+    assert.deepEqual([now.list, now.popup, game.state.save.satellite.raid.attempts], [false, false, attempts + 1]);
+    await game.until(() => document.querySelector('#satellite-result').hidden, 20000);
+
+    // Not during a queue.
+    await openList();
+    await estimated();
+    await game.evaluate(tickRisers, 1);
+    await game.evaluate(() => document.querySelector('.ar-queue .ss-start').click());
+    await sleep(1500);
+    await openList();
+    await shot('queue');
+    assert.equal(await game.evaluate(() => document.querySelector('.ar-goal').disabled), true);
+    noErrors(game);
+  }),
+
+  scenario('raid-solo-favorite', { savePath: saveWith('solo-favorite', (save) => { save.favoriteUnitId = BENERIS; }) }, async ({ game, click, view, openList, estimated }) => {
+    // A favorite outside the raid team: the game opens the solo side, the mod goes to the raid. An angel equipped there shows in the list.
+    await openList();
+    await estimated();
+    await click('.ar-goal');
+    await game.until(() => document.querySelector('#satellite-dialog').open);
+    assert.equal(await game.evaluate(() => document.querySelector('#satellite-dialog').dataset.mode), 'raid');
+    await game.evaluate(() => { const dialog = document.querySelector('#satellite-dialog'); dialog.querySelector('.ss-tab').click(); dialog.querySelectorAll('.ss-stop')[7].click(); dialog.querySelector('.ss-wear').click(); dialog.querySelector('.screen-back').click(); });
+    await sleep(1500);
+    await estimated();
+    assert.match(await game.evaluate(() => document.querySelector('.ar-screen').open && [...document.querySelectorAll('.ar-row')].find((node) => node.querySelector('strong').textContent === 'Beneris').querySelector('.ar-worn').textContent), /Sagittella\+40%/);
+    assert.equal((await view()).profile, false);
+    noErrors(game);
+  }),
+
+  scenario('raid-none', { savePath: saveWith('no-raid', (save) => { for (const entry of Object.values(save.satellite.byUnit)) entry.best = Math.min(entry.best, 9); save.satellite.raid = undefined; }) }, async ({ game, openList, estimated }) => {
+    await openList();
+    await estimated();
+    assert.equal(await game.evaluate(() => { const goal = document.querySelector('.ar-goal'); goal.click(); return goal.disabled && !document.querySelector('#satellite-dialog').open; }), true);
+    noErrors(game);
+  }),
+
   scenario('essence-part', {}, async ({ game, click, escape, view, shot, openList, estimated }) => {
     // Not enough for the next angel: the stock can be added, after a question, to this character only.
     const person = async (name) => {

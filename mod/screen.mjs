@@ -27,7 +27,7 @@ export function showNotice(message, close) {
   dialog.showModal();
 }
 
-export function createScreen({ game, addressOf, text, assets, nameOf, onFight, onClose, onCost, onUse, onStart, onStop }) {
+export function createScreen({ game, addressOf, text, assets, nameOf, onFight, onClose, onCost, onUse, onRaid, onStart, onStop }) {
   const cards = new Map(assets.map((asset) => [asset.id, asset]));
   const { angels } = game.satelliteDefinition();
   const faces = game.createFaceThumbs({ cardOf: (id) => ({ url: cards.get(id)?.fileUrl, rare: cards.get(id)?.rare }) });
@@ -69,7 +69,8 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
   const message = h('span', { className: 'ss-message', role: 'status' });
   const list = h('ul', { className: 'ar-list' });
   const empty = h('p', { className: 'ar-empty', textContent: text.empty });
-  const goal = h('div', { className: 'ar-goal' });
+  let hasRaid = false; // The game opens the raid with the first member.
+  const goal = button('ar-goal', '', () => onRaid(), 'page');
   const queueInfo = h('span', { role: 'status' });
   const tickAll = button('ss-button', '', () => { for (const id of risers()) ticked.add(id); drawTicks(); });
   const untick = button('ss-button', text.queueClear, () => { ticked.clear(); drawTicks(); });
@@ -291,6 +292,7 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
     start.disabled = !ids.length;
     stop.hidden = !queue;
     stop.disabled = Boolean(queue?.stopping);
+    goal.disabled = Boolean(queue) || !hasRaid;
   }
   function drawTicks() {
     for (const id of rows.keys()) refresh(id);
@@ -355,8 +357,9 @@ export function createScreen({ game, addressOf, text, assets, nameOf, onFight, o
       for (const id of rows.keys()) refresh(id);
       if (costShown) loadCost(costShown);
       goal.replaceChildren(picture(crestUrl(addressOf)), h('b', {}, String(members), ...(target ? [h('small', { textContent: ` / ${target.members}` })] : [])),
-        h('div', {}, h('span', { textContent: target ? text.raidGoal(target.angel) : text.raidFull }),
-          ...(target ? [h('ol', { ariaHidden: 'true' }, ...Array.from({ length: target.members }, (_, index) => h('li', { className: index < members ? 'is-on' : '' })))] : [])));
+        h('span', {}, h('span', { textContent: target ? text.raidGoal(target.angel) : text.raidFull }),
+          ...(target ? [h('span', { className: 'ar-people', ariaHidden: 'true' }, ...Array.from({ length: target.members }, (_, index) => h('i', { className: index < members ? 'is-on' : '' })))] : [])), h('em', { textContent: text.openRaid }));
+      hasRaid = members > 0;
       if (recruited) rearrange();
       else drawList();
       list.scrollTop = scrollTop;

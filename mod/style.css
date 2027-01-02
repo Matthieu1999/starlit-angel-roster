@@ -1,13 +1,18 @@
 .ar-screen .ss-bg.is-solo { opacity: 1; filter: saturate(.9); }
 .ar-screen .ar-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4,7,20,.55), rgba(4,7,20,.5) 20%, rgba(4,7,20,.66)); }
-.ar-screen .ar-goal { margin-left: auto; display: flex; align-items: center; gap: 14px; padding: 6px 18px 6px 12px; border: 1px solid var(--ss-line); border-top: 2px solid #f4d282; background: var(--ss-glass); }
+.ar-screen .ar-goal { margin-left: auto; display: flex; align-items: center; gap: 14px; padding: 6px 12px; border: 1px solid var(--ss-line); border-top: 2px solid #f4d282; background: var(--ss-glass); text-align: left; cursor: pointer; }
+.ar-screen .ar-goal:is(:hover, :focus-visible):enabled { border-color: #f4d282; }
+.ar-screen .ar-goal:disabled { cursor: default; }
+.ar-goal em { padding: 5px 10px; border: 1px solid #f4d28288; font: 700 13px var(--ui-font); color: #ffe3a0; white-space: nowrap; }
+.ar-goal:hover:enabled em { background: rgba(244,210,130,.18); }
+.ar-goal:disabled em { opacity: .4; }
 .ar-goal img { height: 36px; }
 .ar-goal b { font: 600 34px/.9 "Teko", var(--ui-font); color: #ffe3a0; }
 .ar-goal b small { font-size: 22px; color: var(--ss-sub); }
 .ar-goal span { font-size: 14px; color: var(--ss-text); }
-.ar-goal ol { display: flex; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
-.ar-goal li { width: 11px; height: 14px; background: rgba(170,190,225,.35); mask: var(--ss-person) center / contain no-repeat; }
-.ar-goal li.is-on { background: #f2c45e; }
+.ar-goal .ar-people { display: flex; gap: 4px; margin-top: 4px; }
+.ar-goal i { width: 11px; height: 14px; background: rgba(170,190,225,.35); mask: var(--ss-person) center / contain no-repeat; }
+.ar-goal i.is-on { background: #f2c45e; }
 .ar-body { grid-area: 2 / 1; position: relative; z-index: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0,1fr); gap: 16px; padding: 6px 24px 18px; }
 .ar-side { display: flex; flex-direction: column; gap: 18px; padding: 16px; border: 1px solid var(--ss-line); background: var(--ss-glass); overflow: auto; }
 .ar-side h3 { display: flex; gap: 10px; align-items: baseline; margin: 0 0 9px; font-size: 14px; font-weight: 700; letter-spacing: .05em; }
